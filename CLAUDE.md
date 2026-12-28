@@ -3,9 +3,10 @@
 ## Что это
 
 Хостовый сервис для штатного экрана Elegoo Neptune 3 Pro поверх Klipper.
-Транспорт: `[serial_bridge]` из ветки `mcu-serial-bridge` в `../klipper`
-(webhooks `serial_bridge/*`, данные в base64). Код Klipper из этой
-директории читать через `git -C ../klipper show mcu-serial-bridge:<path>`.
+Транспорт: `[serial_bridge]` из ветки `mcu-serial-bridge` форка Klipper
+(webhooks `serial_bridge/*`, данные в base64). Форк лежит в `klipper/`:
+это отдельный git-репозиторий (origin `azhuravlev/klipper`), во внешний
+репозиторий он не входит. Коммиты по патчу делаются внутри `klipper/`.
 
 ## Правила
 

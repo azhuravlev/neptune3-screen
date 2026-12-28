@@ -3,6 +3,8 @@
 !.claude/
 !CLAUDE.md
 tmp/
+# отдельный репозиторий форка Klipper (origin: azhuravlev/klipper)
+klipper/
 .venv/
 __pycache__/
 *.pyc
