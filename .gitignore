@@ -1,3 +1,7 @@
+# глобальный ~/.gitignore прячет их, а здесь они часть проекта
+!openspec/
+!.claude/
+!CLAUDE.md
 tmp/
 .venv/
 __pycache__/
