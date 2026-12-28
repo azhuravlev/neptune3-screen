@@ -2,11 +2,11 @@
 
 ## 1. Патч Klipper
 
-Работа идёт в ветке `azhuravlev/update-klipper-from-master` (патч на апстриме `57330fa0`).
+Работа идёт в ветке `mcu-serial-bridge` форка в `klipper/` (патч на апстриме `57330fa0`), исправления вносятся фиксапами в исходные коммиты. Проверка сборки: `tmp/configs/check.sh` в образе из `tmp/configs/Dockerfile`.
 
-- [ ] 1.1 Закоммитить замену `ppins.get_mcu()` на `mcu.get_printer_mcu()` и `register_response()` на `register_serial_response(cb, "serial_bridge_response oid=%c data=%*s", oid)` в `klippy/extras/serial_bridge.py`, а также `#ifdef USART2` в таблице F0; проверка: `test/klippy/serial_bridge.test` проходит
-- [ ] 1.2 Перевести включение моста на опции по одному USART в `src/stm32/Kconfig` (`SERIAL_BRIDGE_USART1/2/3/6`, по умолчанию выключены, недоступны для USART консоли), `WANT_SERIAL_BRIDGE` выводить из них; объявить обработчики прерываний статически с константными `USARTx_IRQn` только для включённых USART; проверка: сборка всех `test/configs/stm32*.config` в docker проходит, конфиг с `SERIAL_BRIDGE_USART6` и консолью на USART1 для STM32F401 собирается, конфиг с консолью на USART6 не даёт выбрать мост на USART6
-- [ ] 1.3 Добавить `USART6_PA11_PA12` (AF8) в таблицу STM32F4 в `src/stm32/serial_bridge.c`; проверка: в `out/klipper.dict` сборки STM32F401 есть `serial_bridge_uart` `USART6_PA11_PA12`
+- [x] 1.1 Закоммитить замену `ppins.get_mcu()` на `mcu.get_printer_mcu()` и `register_response()` на `register_serial_response(cb, "serial_bridge_response oid=%c data=%*s", oid)` в `klippy/extras/serial_bridge.py`; проверка: `test/klippy/serial_bridge.test` проходит
+- [x] 1.2 Перевести включение моста на опции `STM32_SERIAL_BRIDGE_USART1/2/3`, `_UART4`, `_USART6` в `src/stm32/Kconfig` (по умолчанию выключены, недоступны для USART консоли), `WANT_SERIAL_BRIDGE` выводить из них; объявить обработчики прерываний статически с константными `USARTx_IRQn` только для включённых USART; проверка: сборка всех `test/configs/stm32*.config` и сборки с мостом для F0, F1, F2, F4, F7, G0, G4, H7, L4, N32 в docker проходят, конфиг с консолью на USART6 не даёт выбрать мост на USART6
+- [x] 1.3 Добавить `USART6_PA11_PA12` (AF8) в таблицу STM32F4 в `src/stm32/serial_bridge.c`; проверка: в `out/klipper.dict` сборки STM32F401 есть `serial_bridge_uart` `USART6_PA11_PA12`
 - [ ] 1.4 Разбить отправку в `MCU_serial_bridge.send()` на куски, влезающие в сообщение MCU; проверка: тест klippy в `test/klippy/serial_bridge.test` с отправкой 200 байт проходит, в логе несколько `serial_bridge_send`
 - [ ] 1.5 Описать `USART6_PA11_PA12` и пример `[serial_bridge screen]` для Neptune 3 Pro в `docs/Config_Reference.md`; проверка: пример совпадает с секцией из тестового конфига
 
