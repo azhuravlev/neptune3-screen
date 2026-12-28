@@ -13,4 +13,6 @@ Klipper из ветки `mcu-serial-bridge` (форк в `klipper/`, отдел�
 
 ## Статус
 
-Исследование. См. `doc/research.md`.
+Исследование и спека. См. `doc/research.md` (аналоги и протокол экрана),
+`doc/delivery.md` (как ставить патч до апстрима) и change
+`openspec/changes/add-screen-service`.
