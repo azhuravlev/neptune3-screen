@@ -12,7 +12,7 @@
 - [x] 2.3 Worktree `~/klipper-sb`: создание, перевод на коммит `~/klipper` с сохранением `.config`, `git apply` патча, ошибка с конфликтующими файлами; проверка: на принтере повторный запуск идемпотентен, `make olddefconfig && make` в `~/klipper-sb` с конфигом из `tmp/configs/neptune3pro.config` собирает прошивку с `USART6_PA11_PA12` в `out/klipper.dict`
 - [x] 2.4 Подсказка `make menuconfig` по `RESERVE_PINS_serial` из `mcu_constants` через Moonraker и запасной текст без Moonraker; проверка: на принтере подсказка называет USART2 PA3/PA2
 - [x] 2.5 Юнит `neptune3-screen.service` (heredoc, `User`, `After=klipper.service`, `Restart=always`, лог в `printer_data/logs`), строка в `moonraker.asvc`, `enable --now`; проверка: после `sudo reboot` хоста служба активна, экран загружен, лог пишется
-- [ ] 2.6 `install.sh uninstall`; проверка: на принтере после удаления службы нет, симлинк и строки в `exclude`/`moonraker.asvc` убраны, `~/klipper` чистый; повторный `install.sh` восстанавливает установку
+- [x] 2.6 `install.sh uninstall`; проверка: на принтере после удаления службы нет, симлинк и строки в `exclude`/`moonraker.asvc` убраны, `~/klipper` чистый; повторный `install.sh` восстанавливает установку
 
 ## 3. Публикация и обновление
 

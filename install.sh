@@ -175,6 +175,7 @@ do_uninstall() {
     remove_line "/$MODULE" "$(exclude_file)"
     remove_line "$SERVICE" "$ASVC"
     say "удалено: служба $SERVICE и модуль serial_bridge.py; $SB_DIR и лог оставлены"
+    say "уберите [serial_bridge ...] из printer.cfg до перезапуска Klipper: без модуля секция не примется"
 }
 
 case "${1:-install}" in

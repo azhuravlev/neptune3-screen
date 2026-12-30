@@ -59,7 +59,8 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 пересоберите и прошейте MCU: иначе Klipper остановится с `MCU Protocol error`.
 
 Удаление: `~/neptune3-screen/install.sh uninstall` (службу и модуль убирает,
-`~/klipper-sb` и лог оставляет). Пути и аргументы сервиса переопределяются
+`~/klipper-sb` и лог оставляет). Перед перезапуском Klipper уберите
+`[serial_bridge screen]` из `printer.cfg`: без модуля Klipper не примет секцию. Пути и аргументы сервиса переопределяются
 переменными `KLIPPER_DIR`, `PRINTER_DATA`, `SB_DIR`, `SERVICE_ARGS`, например
 `SERVICE_ARGS="--light Chamber_Light" ./install.sh`.
 
