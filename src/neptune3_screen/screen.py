@@ -127,7 +127,7 @@ class Screen:
         light: str = "LED_Light",
         filament_sensor: str = "filament_sensor",
     ) -> None:
-        self.send = send
+        self._send = send
         self._gcode = gcode
         self.spawn = spawn or (
             lambda coro: asyncio.get_running_loop().create_task(coro)
@@ -162,6 +162,11 @@ class Screen:
         self.filament_speed = 300  # мм/мин
         self.heat_wait = False
         self.load_state()
+
+    def send(self, command: str) -> None:
+        if command.startswith("page "):
+            log.info("screen %s", command)
+        self._send(command)
 
     # Статус Klipper
 
@@ -611,7 +616,13 @@ class Screen:
         }
 
     def on_main_page(self, value: int) -> bool:
-        if value == 1:
+        if value == 1 and self.print_state() in ACTIVE_PRINT:
+            # Стоковый интерфейс не ведёт с главной обратно на страницу печати
+            name = display_name(self.get("print_stats", "filename", ""))
+            self.send(f'printpause.t0.txt="{name}"')
+            self.show_print_data()
+            self.send("page printpause")
+        elif value == 1:
             self.show_files()
             self.send("page file1" if self.files else "page nosdcard")
         elif value == 2:

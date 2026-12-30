@@ -208,6 +208,27 @@ def test_print_file_from_screen(tmp_path):
     h.run_spawned()
 
 
+def test_print_button_returns_to_print_page(tmp_path, caplog):
+    make_gcodes(tmp_path, ("other.gcode", "G1\n"))
+    h = Harness(tmp_path).boot(
+        "printing",
+        print_stats={
+            "state": "printing",
+            "filename": "cube.gcode",
+            "print_duration": 3900.0,
+        },
+        virtual_sdcard={"progress": 0.42},
+    )
+    with caplog.at_level(logging.INFO):
+        h.press((0x1002, 1))
+    assert h.sent[0] == 'printpause.t0.txt="cube"'
+    assert "printpause.printprocess.val=42" in h.sent
+    assert 'printpause.printtime.txt="1 h 5 min"' in h.sent
+    assert h.sent[-1] == "page printpause"
+    assert not any(c.startswith("file1.") for c in h.sent)
+    assert "screen page printpause" in caplog.text
+
+
 def test_empty_file_list(tmp_path):
     h = Harness(tmp_path).boot()
     h.press((0x1002, 1))
