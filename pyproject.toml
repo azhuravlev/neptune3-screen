@@ -1,0 +1,28 @@
+[project]
+name = "neptune3-screen"
+version = "0.1.0"
+description = "Сервис штатного экрана Elegoo Neptune 3 Pro поверх Klipper serial_bridge"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+neptune3-screen = "neptune3_screen.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "ty"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+target-version = "py311"
+src = ["src", "tests"]
+extend-exclude = ["klipper", "tmp"]
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--basetemp=tmp/pytest"

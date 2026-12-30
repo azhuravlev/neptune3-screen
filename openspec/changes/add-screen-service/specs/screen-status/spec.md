@@ -48,3 +48,21 @@
 #### Scenario: Пользователь вернулся на страницу печати
 - **WHEN** во время печати приходит нажатие `0x1044` = `22`
 - **THEN** экран получает имя файла и прогресс
+
+### Requirement: Ответы на опросы экрана
+Нажатие `0x1044` = `11` (экран опрашивает температуры, пока открыт преднагрев) SHALL отправлять `main.nozzletemp.txt` и `main.bedtemp.txt`. Нажатие `0x110E` (смена страницы) SHALL отправлять `leveldata.z_offset.val`. Нажатие `0x2202` = `0x0F` (предложение аппаратного теста после `page main`) SHALL игнорироваться без записи в лог.
+
+#### Scenario: Открыта страница преднагрева
+- **WHEN** приходит `0x1044` = `11`
+- **THEN** экран получает текущие температуры сопла и стола
+
+### Requirement: Страницы ошибок
+Когда Klipper уходит в `shutdown` или `error`, сервис SHALL до переподключения показать страницу ошибки по `webhooks.state_message`: нагрев сопла или стола не идёт (`not heating at expected rate`) — `page err_nozzleheat` или `page err_bedheat`; температура вне диапазона (`ADC out of range`) — `page err_heatfail`; при других сообщениях страница не меняется. Ошибка G-кода homing (`No trigger on`) SHALL показывать `page err_homefail`, ошибка зонда (`Probe triggered prior to movement`, `No trigger on probe`) — `page err_probefail`.
+
+#### Scenario: Сопло не греется
+- **WHEN** Klipper уходит в `shutdown` с сообщением `Heater extruder not heating at expected rate`
+- **THEN** экран получает `page err_nozzleheat`
+
+#### Scenario: Концевик не сработал
+- **WHEN** Klipper отвечает на `G28` ошибкой `No trigger on x after full movement`
+- **THEN** экран получает `page err_homefail`

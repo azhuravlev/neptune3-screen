@@ -14,7 +14,6 @@
 - Логика экрана тестируется без железа: на вход байты и статус Klipper, на выход байты и G-коды.
 
 **Non-Goals:**
-- Сохранение Z-offset в `printer.cfg` (`Z_OFFSET_APPLY_*`, `SAVE_CONFIG`). Смещение живёт до перезапуска Klipper.
 - Работа через Moonraker.
 - Установка на принтер и обновления: отдельное исследование, результат ляжет в следующий change.
 
@@ -39,13 +38,31 @@ Dev-инструменты как в соседних проектах: `uv`, `r
 Конфиг через аргументы командной строки: путь к сокету, имя моста, пресеты. Отдельный файл конфига не нужен, сервис запускается из systemd-юнита.
 
 ### Статус принтера
-`objects/subscribe` на `webhooks` (`state`), `print_stats` (`state`, `filename`, `print_duration`), `virtual_sdcard` (`progress`), `extruder` и `heater_bed` (`temperature`, `target`), `fan` (`speed`), `gcode_move` (`speed_factor`, `homing_origin`, `gcode_position`), `toolhead` (`homed_axes`). Частичные обновления сливаются в один словарь. `max_temp` берётся один раз из `configfile.settings`.
+`objects/subscribe` на `webhooks` (`state`, `state_message`), `print_stats` (`state`, `filename`, `print_duration`), `virtual_sdcard` (`progress`), `extruder` (`temperature`, `target`, `can_extrude`), `heater_bed` (`temperature`, `target`), `fan` (`speed`), `gcode_move` (`speed_factor`, `extrude_factor`, `homing_origin`, `gcode_position`), `toolhead` (`homed_axes`, `position`, `axis_minimum`, `axis_maximum`), `bed_mesh` (`probed_matrix`), светодиод подсветки (`color_data`), датчик филамента (`filament_detected`, `enabled`). Частичные обновления сливаются в один словарь. `max_temp` берётся один раз из `configfile.settings`.
 
 ### Переходы печати по подписке, а не по ответу G-кода
 Страницы `printpause`, `printfinish`, `main` после паузы, отмены и окончания выбираются по смене `print_stats.state`. Это же покрывает действия из Mainsail, а не только с экрана. Ответа на `gcode/script` сервис не ждёт перед отправкой следующих команд экрану: G-код запускается отдельной задачей, ошибка уходит в лог.
 
 ### Z-offset через `SET_GCODE_OFFSET`
 `SET_GCODE_OFFSET Z=<абс> MOVE=1`, если в `homed_axes` есть `z`, иначе без `MOVE`. Текущее значение читается из `gcode_move.homing_origin[2]`. Так работает babystepping в Mainsail.
+
+### Окончание долгих операций по ответу `gcode/script`
+Klipper отвечает на `gcode/script`, когда скрипт выполнен. Поэтому `G28`, калибровка и homing перед ручным выравниванием переключают страницу экрана в коллбэке завершения G-кода: `page premove`, `page leveldata_36`, `page warn_zoffset`. Ошибка такого G-кода (`No trigger on …`, `Probe triggered prior to movement`) показывает страницу ошибки. Таймеры ожидания, как в Marlin, не нужны.
+
+### Файлы с диска хоста
+Список файлов сервис читает из каталога G-кодов (`--gcodes`, по умолчанию `~/printer_data/gcodes`): корень, `.gcode`/`.gco`, новые первыми, до 25. Klipper API не отдаёт список файлов, а Moonraker мы не используем. Запуск через `SDCARD_PRINT_FILE`, превью читается из того же файла.
+
+### Пресеты и подсветка
+Пресеты по умолчанию задаются аргументами, правки с экрана сохраняются в JSON (`--state`, по умолчанию `~/printer_data/config/neptune3-screen.json`) и при запуске перекрывают аргументы. Подсветка — `[led <имя>]` из `--light` (по умолчанию `LED_Light`), датчик филамента — `[filament_switch_sensor <имя>]` из `--filament-sensor` (по умолчанию `filament_sensor`). Отсутствующие объекты Klipper просто не приходят в статус, соответствующие кнопки ничего не делают.
+
+### Сохранение Z-offset и сетки через `SAVE_CONFIG`
+Z-offset переносится в смещение зонда `Z_OFFSET_APPLY_PROBE`, сетка сохраняется профилем `default`, затем `SAVE_CONFIG`. Klipper после этого перезапускается, и сервис заново грузит экран: это штатное поведение Klipper, обойти его нельзя.
+
+### Что не делается
+Восстановление после сбоя питания: в Klipper его нет. Анимация точек при калибровке: Klipper не сообщает о каждой точке. Сохранение лимитов и шагов экструдера: `SET_VELOCITY_LIMIT` и `SET_EXTRUDER_ROTATION_DISTANCE` не попадают в `SAVE_CONFIG`.
+
+### Advanced settings на общих лимитах Klipper
+Страница `speedsetvalue` даёт лимиты по осям, а в Klipper `max_velocity`/`max_accel` общие: X и Y меняют один лимит, Z и E показываются из `configfile.settings` только для чтения. Шаги/мм экструдера пересчитываются в `rotation_distance` и задаются `SET_EXTRUDER_ROTATION_DISTANCE`. Пресет LEVEL заменяет `PREHEAT_BEFORE_LEVELING` из Marlin: сервис прогревает стол и сопло перед `BED_MESH_CALIBRATE`.
 
 ### Чанкование в патче Klipper, а не в сервисе
 `MCU_serial_bridge.send()` режет данные на куски, влезающие в сообщение MCU, и шлёт их по очереди в одну очередь команд. Исправление в одном месте чинит всех клиентов моста. Сервис шлёт команду целиком.
@@ -69,7 +86,8 @@ Dev-инструменты как в соседних проектах: `uv`, `r
 - [Опрос MCU раз в 100 мс добавляет задержку касания] → для экрана с кнопками незаметно.
 - [Анимация загрузки: около 100 команд за 3 с] → около 1.7 КБ, это меньше 15 % пропускной способности 115200.
 - [Klipper шлёт уведомление подписки до готовности сервиса] → подписка оформляется после подключения, первичный статус берётся из ответа `objects/subscribe`.
-- [Z-offset не сохраняется] → осознанно, сохранение отдельным change.
+- [`SAVE_CONFIG` перезапускает Klipper] → сервис переподключается и грузит экран заново.
+- [Поля экрана имеют ограниченную длину] → имена файлов режутся до 39 символов, как в Marlin.
 
 ## Migration Plan
 
