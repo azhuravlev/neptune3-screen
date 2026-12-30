@@ -11,28 +11,61 @@ Klipper из ветки `mcu-serial-bridge` (форк в `klipper/`, отдел�
 сервис, который через этот API разговаривает с экраном по его родному
 протоколу и отдаёт/принимает состояние принтера.
 
-## Что нужно на принтере
+## Установка на принтер
 
-- Прошивка MCU и `klippy/extras/serial_bridge.py` из ветки `mcu-serial-bridge`, см. `doc/delivery.md`.
-- В `printer.cfg`:
+Нужны Klipper и Moonraker в раскладке KIAUH (`~/klipper`, `~/printer_data`),
+Python 3.11+, макросы `PAUSE`, `RESUME`, `CANCEL_PRINT` (есть в конфигах
+Mainsail и Fluidd). Рантайм-зависимостей нет.
 
-  ```ini
-  [serial_bridge screen]
-  uart: USART6_PA11_PA12
-  baud: 115200
-  ```
+1. Склонировать и запустить установку (спросит пароль `sudo` для systemd):
 
-- Макросы `PAUSE`, `RESUME`, `CANCEL_PRINT` (есть в конфигах Mainsail и Fluidd).
-- Python 3.11+. Рантайм-зависимостей нет.
+   ```bash
+   git clone https://github.com/azhuravlev/neptune3-screen.git ~/neptune3-screen
+   ~/neptune3-screen/install.sh
+   ```
 
-## Запуск
+   Скрипт ставит `serial_bridge.py` симлинком в `~/klipper/klippy/extras`
+   (Klipper остаётся чистым для Moonraker), готовит `~/klipper-sb` для сборки
+   прошивки, ставит службу `neptune3-screen` (лог в
+   `~/printer_data/logs/neptune3-screen.log`) и печатает настройки
+   `make menuconfig` под вашу текущую прошивку MCU.
 
-```bash
-neptune3-screen --socket ~/printer_data/comms/klippy.sock
-```
+2. Собрать и прошить MCU по подсказке скрипта: `cd ~/klipper-sb && make menuconfig && make`,
+   `out/klipper.bin` записать на SD-карту как `ZNP_ROBIN_NANO.bin` и включить
+   принтер с картой. Интерфейс связи берите из подсказки: у разных принтеров
+   это USART1 или USART2.
 
-Из checkout без установки: `uv run neptune3-screen …` или `python3 -m neptune3_screen …`
-с `PYTHONPATH=src`.
+3. Добавить в `printer.cfg`:
+
+   ```ini
+   [serial_bridge screen]
+   uart: USART6_PA11_PA12
+   baud: 115200
+   ```
+
+4. Добавить в `moonraker.conf` и перезапустить Moonraker — обновления появятся во Fluidd:
+
+   ```ini
+   [update_manager neptune3-screen]
+   type: git_repo
+   path: ~/neptune3-screen
+   origin: https://github.com/azhuravlev/neptune3-screen.git
+   primary_branch: master
+   managed_services: klipper neptune3-screen
+   ```
+
+Обновление из Fluidd перезапускает Klipper и службу. Если в обновлении изменился
+`klipper-patch/mcu.patch`, после него запустите `~/neptune3-screen/install.sh`,
+пересоберите и прошейте MCU: иначе Klipper остановится с `MCU Protocol error`.
+
+Удаление: `~/neptune3-screen/install.sh uninstall` (службу и модуль убирает,
+`~/klipper-sb` и лог оставляет). Пути и аргументы сервиса переопределяются
+переменными `KLIPPER_DIR`, `PRINTER_DATA`, `SB_DIR`, `SERVICE_ARGS`, например
+`SERVICE_ARGS="--light Chamber_Light" ./install.sh`.
+
+## Аргументы сервиса
+
+Без установки: `uv run neptune3-screen …` или `PYTHONPATH=src python3 -m neptune3_screen …`.
 
 | Аргумент | По умолчанию | Что задаёт |
 |---|---|---|
@@ -48,7 +81,7 @@ neptune3-screen --socket ~/printer_data/comms/klippy.sock
 Что экран умеет и чего нет — `doc/capabilities.md`.
 
 Сервис переподключается к Klipper сам и после каждого перехода Klipper в `ready`
-заново проводит загрузку экрана. Лог пишется в stderr.
+заново проводит загрузку экрана. Лог пишется в stderr (служба перенаправляет его в файл).
 
 ## Разработка
 
