@@ -59,6 +59,18 @@ uv run ruff format --check src tests
 uv run ty check
 ```
 
+### Патч Klipper
+
+`klipper-patch/` — то, что ставится на принтер: `mcu.patch` (изменения
+`src/` для прошивки MCU), `serial_bridge.py` (модуль Klippy) и `BASE`
+(коммит апстрима, на который сделан патч). Источник — ветка
+`mcu-serial-bridge` форка в `klipper/`. После правок ветки или rebase
+выгрузить заново и закоммитить вместе:
+
+```bash
+scripts/export-klipper-patch.sh
+```
+
 Документы: `doc/research.md` (аналоги и протокол экрана), `doc/delivery.md`
 (как ставить патч до апстрима), спеки поведения в `openspec/specs/`.
 

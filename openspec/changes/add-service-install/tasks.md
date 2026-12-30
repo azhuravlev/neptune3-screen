@@ -2,7 +2,7 @@
 
 ## 1. Файлы патча Klipper в репозитории
 
-- [ ] 1.1 Написать `scripts/export-klipper-patch.sh`: `klipper-patch/mcu.patch` как `git diff <merge-base>..mcu-serial-bridge -- src` из `klipper/` и копия `klipper/klippy/extras/serial_bridge.py`; проверка: после запуска `git apply --check klipper-patch/mcu.patch` проходит на чистом worktree `klipper/` на `57330fa0`, `serial_bridge.py` совпадает с веткой
+- [x] 1.1 Написать `scripts/export-klipper-patch.sh`: `klipper-patch/mcu.patch` как `git diff <merge-base>..mcu-serial-bridge -- src` из `klipper/` и копия `klipper/klippy/extras/serial_bridge.py`; проверка: после запуска `git apply --check klipper-patch/mcu.patch` проходит на чистом worktree `klipper/` на `57330fa0`, `serial_bridge.py` совпадает с веткой
 - [ ] 1.2 Закоммитить `klipper-patch/` и описать в README, когда перевыгружать патч (после правок ветки `mcu-serial-bridge` или rebase); проверка: README ссылается на скрипт, повторный запуск скрипта не меняет файлы
 
 ## 2. install.sh

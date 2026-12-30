@@ -1,0 +1,665 @@
+diff --git a/src/Kconfig b/src/Kconfig
+index 7041ee07..c56bf275 100644
+--- a/src/Kconfig
++++ b/src/Kconfig
+@@ -348,6 +348,9 @@ config HAVE_GPIO_I2C
+     bool
+ config HAVE_GPIO_HARD_PWM
+     bool
++config WANT_SERIAL_BRIDGE
++    # Selected by the board code when a serial bridge uart is enabled
++    bool
+ config HAVE_STRICT_TIMING
+     bool
+ config HAVE_CHIPID
+diff --git a/src/Makefile b/src/Makefile
+index 90466f6b..0e0f8d1f 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -13,6 +13,7 @@ src-$(CONFIG_WANT_BUTTONS) += buttons.c
+ src-$(CONFIG_WANT_TMCUART) += tmcuart.c
+ src-$(CONFIG_WANT_NEOPIXEL) += neopixel.c
+ src-$(CONFIG_WANT_PULSE_COUNTER) += pulse_counter.c
++src-$(CONFIG_WANT_SERIAL_BRIDGE) += serial_bridge.c generic/serial_bridge_irq.c
+ src-$(CONFIG_WANT_ST7920) += lcd_st7920.c
+ src-$(CONFIG_WANT_HD44780) += lcd_hd44780.c
+ src-$(CONFIG_WANT_SOFTWARE_SPI) += spi_software.c
+diff --git a/src/generic/serial_bridge_irq.c b/src/generic/serial_bridge_irq.c
+new file mode 100644
+index 00000000..54195373
+--- /dev/null
++++ b/src/generic/serial_bridge_irq.c
+@@ -0,0 +1,130 @@
++// Generic interrupt based serial bridge helper code
++//
++// Copyright (C) 2016-2018  Kevin O'Connor <kevin@koconnor.net>
++// Copyright (C) 2024  Jeremy Putnam <e4st2west@gmail.com>
++// Copyright (C) 2026  Aleksei Zhuravlev <alexey.g.zhuravlev@gmail.com>
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include <string.h> // memmove
++#include "basecmd.h" // alloc_chunk
++#include "board/io.h" // readb
++#include "board/irq.h" // irq_save
++#include "command.h" // DECL_CONSTANT
++#include "serial_bridge_irq.h" // serial_bridge_enable_tx_irq
++#include "board/serial_bridge.h" // SERIAL_BRIDGE_CNT
++
++#define SERIAL_BRIDGE_TX_BUFF_SIZE 96
++
++// The host paces its sends so that they fit in the transmit buffer
++DECL_CONSTANT("SERIAL_BRIDGE_TX_BUFF_SIZE", SERIAL_BRIDGE_TX_BUFF_SIZE);
++
++// Per uart state - the buffers are allocated only for uarts in use.  The
++// board code calls serial_bridge_alloc() before enabling a uart, so the
++// buffers exist whenever the functions below can be reached.
++struct serial_bridge_buf {
++    uint8_t *rx_buf, *tx_buf;
++    uint8_t rx_pos, tx_pos, tx_max;
++};
++
++static struct serial_bridge_buf sb_bufs[SERIAL_BRIDGE_CNT];
++
++// Allocate the buffers of a uart (must be called at config time)
++void
++serial_bridge_alloc(uint8_t uart_index)
++{
++    struct serial_bridge_buf *sb = &sb_bufs[uart_index];
++    sb->rx_buf = alloc_chunk(SERIAL_BRIDGE_RX_BUFF_SIZE);
++    sb->tx_buf = alloc_chunk(SERIAL_BRIDGE_TX_BUFF_SIZE);
++}
++
++// Rx interrupt - store read data
++void
++serial_bridge_rx_byte(uint_fast8_t data, uint8_t uart_index)
++{
++    struct serial_bridge_buf *sb = &sb_bufs[uart_index];
++    if (sb->rx_pos >= SERIAL_BRIDGE_RX_BUFF_SIZE)
++        // Serial overflow - ignore
++        return;
++    sb->rx_buf[sb->rx_pos++] = data;
++    if (sb->rx_pos == SERIAL_BRIDGE_RX_BUFF_SIZE / 2)
++        // Drain before the next poll so fast streams don't overflow
++        serial_bridge_notify();
++}
++
++// Tx interrupt - get next byte to transmit
++int
++serial_bridge_get_tx_byte(uint8_t *pdata, uint8_t uart_index)
++{
++    struct serial_bridge_buf *sb = &sb_bufs[uart_index];
++    if (sb->tx_pos >= sb->tx_max)
++        return -1;
++    *pdata = sb->tx_buf[sb->tx_pos++];
++    return 0;
++}
++
++// Send data to serial bridge UART
++void
++serial_bridge_send(uint8_t *data, uint_fast8_t size, uint8_t uart_index)
++{
++    struct serial_bridge_buf *sb = &sb_bufs[uart_index];
++
++    // Verify space for message
++    uint_fast8_t tpos = readb(&sb->tx_pos);
++    uint_fast8_t tmax = readb(&sb->tx_max);
++
++    if (tpos >= tmax) {
++        tpos = tmax = 0;
++        writeb(&sb->tx_max, 0);
++        writeb(&sb->tx_pos, 0);
++    }
++
++    if (tmax + size > SERIAL_BRIDGE_TX_BUFF_SIZE) {
++        if (tmax + size - tpos > SERIAL_BRIDGE_TX_BUFF_SIZE)
++            // Not enough space for message
++            return;
++        // Disable TX irq and compact buffer
++        writeb(&sb->tx_max, 0);
++        tpos = readb(&sb->tx_pos);
++        tmax -= tpos;
++        memmove(&sb->tx_buf[0], &sb->tx_buf[tpos], tmax);
++        writeb(&sb->tx_pos, 0);
++        writeb(&sb->tx_max, tmax);
++    }
++
++    // Copy message to buffer
++    memcpy(&sb->tx_buf[tmax], data, size);
++
++    // Start message transmit
++    writeb(&sb->tx_max, tmax + size);
++    serial_bridge_enable_tx_irq(uart_index);
++}
++
++// Get received data from serial bridge UART
++uint8_t
++serial_bridge_get_data(uint8_t *data, uint8_t uart_index)
++{
++    struct serial_bridge_buf *sb = &sb_bufs[uart_index];
++    uint_fast8_t copied = 0;
++    for (;;) {
++        uint_fast8_t rpos = readb(&sb->rx_pos);
++        if (!rpos)
++            return 0;
++        if (rpos > copied) {
++            // Only copy the bytes not already copied on a previous pass
++            memcpy(&data[copied], &sb->rx_buf[copied], rpos - copied);
++            copied = rpos;
++        }
++
++        irqstatus_t flag = irq_save();
++        if (rpos != readb(&sb->rx_pos)) {
++            // Raced with irq handler - copy the newly received bytes too
++            irq_restore(flag);
++            continue;
++        }
++        sb->rx_pos = 0;
++        irq_restore(flag);
++
++        return rpos;
++    }
++}
+diff --git a/src/generic/serial_bridge_irq.h b/src/generic/serial_bridge_irq.h
+new file mode 100644
+index 00000000..4f54c5f7
+--- /dev/null
++++ b/src/generic/serial_bridge_irq.h
+@@ -0,0 +1,41 @@
++// Generic interrupt based serial bridge helper code
++//
++// Copyright (C) 2024  Jeremy Putnam <e4st2west@gmail.com>
++// Copyright (C) 2026  Aleksei Zhuravlev <alexey.g.zhuravlev@gmail.com>
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#ifndef __GENERIC_SERIAL_BRIDGE_IRQ_H
++#define __GENERIC_SERIAL_BRIDGE_IRQ_H
++
++#include <stdint.h> // uint32_t
++
++#define SERIAL_BRIDGE_RX_BUFF_SIZE 192
++
++// Parity setting of the config_serial_bridge command
++enum {
++    SB_PARITY_NONE = 0, SB_PARITY_EVEN = 1, SB_PARITY_ODD = 2
++};
++
++// Implemented here - called from board specific code.  The buffers of a
++// uart must be allocated (at config time) before its irq is enabled.
++void serial_bridge_alloc(uint8_t uart_index);
++void serial_bridge_rx_byte(uint_fast8_t data, uint8_t uart_index);
++int serial_bridge_get_tx_byte(uint8_t *pdata, uint8_t uart_index);
++
++// Implemented in serial_bridge.c - wake the task that drains the uarts
++void serial_bridge_notify(void);
++
++// Implemented here - called from serial_bridge.c
++void serial_bridge_send(uint8_t *data, uint_fast8_t size, uint8_t uart_index);
++uint8_t serial_bridge_get_data(uint8_t *data, uint8_t uart_index);
++
++// Implemented by board specific code
++void serial_bridge_enable_tx_irq(uint8_t uart_index);
++// Setup a uart - returns its index, or -1 if the request is invalid.
++// bus indexes the board's "serial_bridge_uart" enumeration, parity is one
++// of SB_PARITY_*, and stop_bits is the number of stop bits (1 or 2).
++int8_t serial_bridge_configure(uint8_t bus, uint8_t parity, uint8_t stop_bits
++                               , uint32_t baud);
++
++#endif // __GENERIC_SERIAL_BRIDGE_IRQ_H
+diff --git a/src/serial_bridge.c b/src/serial_bridge.c
+new file mode 100644
+index 00000000..c59f7c8d
+--- /dev/null
++++ b/src/serial_bridge.c
+@@ -0,0 +1,102 @@
++// Serial bridge - communicate with external serial devices via MCU UARTs
++//
++// Copyright (C) 2024  Jeremy Putnam <e4st2west@gmail.com>
++// Copyright (C) 2026  Aleksei Zhuravlev <alexey.g.zhuravlev@gmail.com>
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "basecmd.h" // oid_alloc
++#include "board/serial_bridge_irq.h" // serial_bridge_send
++#include "command.h" // DECL_COMMAND
++#include "sched.h" // DECL_TASK
++
++struct serial_bridge {
++    struct timer timer;
++    uint32_t rest_time;
++    uint8_t uart_index;
++};
++
++// Data bytes per serial_bridge_response (it must fit in one message block)
++#define SB_RESPONSE_MAX 48
++
++static struct task_wake serial_bridge_wake;
++
++// Wake the task early when a uart receive buffer is filling up
++void
++serial_bridge_notify(void)
++{
++    sched_wake_task(&serial_bridge_wake);
++}
++
++// Timer callback - wake task to check for received data
++static uint_fast8_t
++serial_bridge_event(struct timer *timer)
++{
++    struct serial_bridge *bridge = container_of(
++        timer, struct serial_bridge, timer);
++
++    sched_wake_task(&serial_bridge_wake);
++    bridge->timer.waketime += bridge->rest_time;
++
++    return SF_RESCHEDULE;
++}
++
++// Configure a serial bridge instance
++void
++command_config_serial_bridge(uint32_t *args)
++{
++    struct serial_bridge *bridge = oid_alloc(
++        args[0], command_config_serial_bridge, sizeof(*bridge));
++    bridge->timer.func = serial_bridge_event;
++    bridge->timer.waketime = args[1];
++    bridge->rest_time = args[2];
++
++    int8_t uart_index = serial_bridge_configure(args[3], args[4], args[5]
++                                                , args[6]);
++    if (uart_index < 0)
++        shutdown("Invalid serial_bridge config");
++    bridge->uart_index = uart_index;
++
++    sched_add_timer(&bridge->timer);
++}
++DECL_COMMAND(command_config_serial_bridge,
++             "config_serial_bridge oid=%c clock=%u rest_ticks=%u"
++             " serial_bridge_uart=%u parity=%c stop_bits=%c baud=%u");
++
++// Send data to serial bridge UART
++void
++command_serial_bridge_send(uint32_t *args)
++{
++    struct serial_bridge *sb = oid_lookup(
++        args[0], command_config_serial_bridge);
++    uint8_t data_len = args[1];
++    uint8_t *data = command_decode_ptr(args[2]);
++
++    serial_bridge_send(data, data_len, sb->uart_index);
++}
++DECL_COMMAND(command_serial_bridge_send, "serial_bridge_send oid=%c data=%*s");
++
++// Task to check for received data and send responses
++void
++serial_bridge_task(void)
++{
++    if (!sched_check_wake(&serial_bridge_wake))
++        return;
++
++    static uint8_t buf[SERIAL_BRIDGE_RX_BUFF_SIZE];
++
++    uint8_t oid;
++    struct serial_bridge *sb;
++    foreach_oid(oid, sb, command_config_serial_bridge) {
++        uint_fast8_t data_len = serial_bridge_get_data(buf, sb->uart_index);
++        uint_fast8_t pos;
++        for (pos = 0; pos < data_len; pos += SB_RESPONSE_MAX) {
++            uint_fast8_t len = data_len - pos;
++            if (len > SB_RESPONSE_MAX)
++                len = SB_RESPONSE_MAX;
++            sendf("serial_bridge_response oid=%c data=%*s"
++                  , oid, len, &buf[pos]);
++        }
++    }
++}
++DECL_TASK(serial_bridge_task);
+diff --git a/src/stm32/Kconfig b/src/stm32/Kconfig
+index e9aa0879..af578a84 100644
+--- a/src/stm32/Kconfig
++++ b/src/stm32/Kconfig
+@@ -528,6 +528,42 @@ choice
+         depends on HAVE_STM32_FDCANBUS
+ endchoice
+ 
++######################################################################
++# Serial bridge
++######################################################################
++
++# Each enabled uart claims its interrupt vector, so a uart used for
++# the communication interface can not also be used as a serial bridge.
++if !MACH_STM32F031
++comment "Serial bridge (uarts for external serial devices)"
++config STM32_SERIAL_BRIDGE_USART1
++    bool "Serial bridge on USART1"
++    depends on !STM32_SERIAL_USART1 && !STM32_SERIAL_USART1_ALT_PB7_PB6
++    select WANT_SERIAL_BRIDGE
++config STM32_SERIAL_BRIDGE_USART2
++    bool "Serial bridge on USART2"
++    depends on !STM32_SERIAL_USART2 && !STM32_SERIAL_USART2_ALT_PA15_PA14
++    depends on !STM32_SERIAL_USART2_ALT_PB4_PB3
++    depends on !STM32_SERIAL_USART2_ALT_PD6_PD5
++    select WANT_SERIAL_BRIDGE
++config STM32_SERIAL_BRIDGE_USART3
++    bool "Serial bridge on USART3"
++    depends on !MACH_STM32F0 && !MACH_STM32G0 && !MACH_STM32F401
++    depends on !MACH_STM32F103x6
++    depends on !STM32_SERIAL_USART3 && !STM32_SERIAL_USART3_ALT_PD9_PD8
++    depends on !STM32_SERIAL_USART3_ALT_PC11_PC10
++    select WANT_SERIAL_BRIDGE
++config STM32_SERIAL_BRIDGE_UART4
++    bool "Serial bridge on UART4"
++    depends on MACH_STM32F4 && !MACH_STM32F401
++    select WANT_SERIAL_BRIDGE
++config STM32_SERIAL_BRIDGE_USART6
++    bool "Serial bridge on USART6"
++    depends on MACH_STM32F4
++    depends on !STM32_SERIAL_USART6 && !STM32_SERIAL_USART6_ALT_PC7_PC6
++    select WANT_SERIAL_BRIDGE
++endif
++
+ 
+ config STM32_CANBUS_PB8_PB9
+     bool
+diff --git a/src/stm32/Makefile b/src/stm32/Makefile
+index 3c158d51..3733c6b7 100644
+--- a/src/stm32/Makefile
++++ b/src/stm32/Makefile
+@@ -88,6 +88,7 @@ src-$(CONFIG_CANSERIAL) += $(canbus-src-y) generic/canbus.c stm32/chipid.c
+ src-$(CONFIG_USBCANBUS) += $(usb-src-y) $(canbus-src-y)
+ src-$(CONFIG_USBCANBUS) += stm32/chipid.c generic/usb_canbus.c
+ src-$(CONFIG_WANT_HARD_PWM) += stm32/hard_pwm.c
++src-$(CONFIG_WANT_SERIAL_BRIDGE) += stm32/serial_bridge.c
+ src-$(CONFIG_HAVE_GPIO_SDIO) += stm32/sdio.c
+ 
+ # Binary output file rules
+diff --git a/src/stm32/serial_bridge.c b/src/stm32/serial_bridge.c
+new file mode 100644
+index 00000000..93ad5004
+--- /dev/null
++++ b/src/stm32/serial_bridge.c
+@@ -0,0 +1,264 @@
++// STM32 serial bridge - multi-UART support for external serial devices
++//
++// Copyright (C) 2019  Kevin O'Connor <kevin@koconnor.net>
++// Copyright (C) 2024  Jeremy Putnam <e4st2west@gmail.com>
++// Copyright (C) 2026  Aleksei Zhuravlev <alexey.g.zhuravlev@gmail.com>
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#include "autoconf.h" // CONFIG_MACH_STM32F0
++#include "board/armcm_boot.h" // armcm_enable_irq
++#include "board/serial_bridge_irq.h" // serial_bridge_rx_byte
++#include "command.h" // DECL_ENUMERATION
++#include "internal.h" // enable_pclock
++#include "sched.h" // DECL_INIT
++#include "serial_bridge.h" // SERIAL_BRIDGE_CNT
++
++// Uart peripherals that may be used as a serial bridge
++enum { SB_USART1, SB_USART2, SB_USART3, SB_UART4, SB_USART6, SB_CNT };
++_Static_assert(SB_CNT == SERIAL_BRIDGE_CNT, "SERIAL_BRIDGE_CNT mismatch");
++
++// Bus info for each UART pin configuration
++struct sb_bus_info {
++    USART_TypeDef *usart;
++    uint8_t idx, tx_pin, rx_pin, func;
++};
++
++// State of each uart peripheral - usart is set once it is configured
++static struct {
++    USART_TypeDef *usart;
++    uint32_t cr1;
++} sb_uarts[SB_CNT];
++
++// Register compatibility between STM32 series
++#if CONFIG_MACH_STM32F0 || CONFIG_MACH_STM32F7 || CONFIG_MACH_STM32G0 \
++    || CONFIG_MACH_STM32G4 || CONFIG_MACH_STM32H7 || CONFIG_MACH_STM32L4
++  #define SB_SR ISR
++  #define SB_RDR RDR
++  #define SB_TDR TDR
++  #define SB_SR_RX USART_ISR_RXNE
++  #define SB_SR_TXE USART_ISR_TXE
++  #if CONFIG_MACH_STM32G0 || CONFIG_MACH_STM32H7
++    #define USART_ISR_RXNE USART_ISR_RXNE_RXFNE
++    #define USART_ISR_TXE USART_ISR_TXE_TXFNF
++    #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
++    #define USART_CR1_TXEIE USART_CR1_TXEIE_TXFNFIE
++  #endif
++  #define SB_CR3 USART_CR3_OVRDIS
++#else
++  #define SB_SR SR
++  #define SB_RDR DR
++  #define SB_TDR DR
++  // Reading SR then DR also clears an overrun
++  #define SB_SR_RX (USART_SR_RXNE | USART_SR_ORE)
++  #define SB_SR_TXE USART_SR_TXE
++  #define SB_CR3 0
++#endif
++#ifndef USART_CR1_M0
++  #define USART_CR1_M0 USART_CR1_M
++#endif
++
++#define SB_CR1_FLAGS (USART_CR1_UE | USART_CR1_RE | USART_CR1_TE \
++                      | USART_CR1_RXNEIE)
++
++/****************************************************************
++ * Bus table: USART pin configurations per STM32 family
++ ****************************************************************/
++
++// Declare one selectable uart (idx must match its sb_bus[] position)
++#define SB_DECL_UART(name, idx, pins)                           \
++    DECL_ENUMERATION("serial_bridge_uart", name, idx);          \
++    DECL_CONSTANT_STR("BUS_PINS_" name, pins)
++// Only the uarts enabled in Kconfig are reported to the host
++#define SB_SKIP_UART(name, idx, pins) _Static_assert(1, name)
++
++#if CONFIG_STM32_SERIAL_BRIDGE_USART1
++  #define SB_DECL_USART1 SB_DECL_UART
++#else
++  #define SB_DECL_USART1 SB_SKIP_UART
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART2
++  #define SB_DECL_USART2 SB_DECL_UART
++#else
++  #define SB_DECL_USART2 SB_SKIP_UART
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART3
++  #define SB_DECL_USART3 SB_DECL_UART
++#else
++  #define SB_DECL_USART3 SB_SKIP_UART
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_UART4
++  #define SB_DECL_UART4 SB_DECL_UART
++#else
++  #define SB_DECL_UART4 SB_SKIP_UART
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART6
++  #define SB_DECL_USART6 SB_DECL_UART
++#else
++  #define SB_DECL_USART6 SB_SKIP_UART
++#endif
++
++#if CONFIG_MACH_STM32F0 || CONFIG_MACH_STM32G0
++  SB_DECL_USART1("USART1_PA9_PA10", 0, "PA9,PA10");
++  SB_DECL_USART1("USART1_PB6_PB7", 1, "PB6,PB7");
++  SB_DECL_USART2("USART2_PA2_PA3", 2, "PA2,PA3");
++
++  static const struct sb_bus_info sb_bus[] = {
++    { USART1, SB_USART1, GPIO('A',9),  GPIO('A',10), GPIO_FUNCTION(1) },
++    { USART1, SB_USART1, GPIO('B',6),  GPIO('B',7),  GPIO_FUNCTION(0) },
++    { USART2, SB_USART2, GPIO('A',2),  GPIO('A',3),  GPIO_FUNCTION(1) },
++  };
++  #if CONFIG_MACH_STM32G0B1
++    #define USART2_IRQn USART2_LPUART2_IRQn
++  #endif
++#elif CONFIG_MACH_STM32F1 || CONFIG_MACH_STM32F2 || CONFIG_MACH_STM32F7 \
++      || CONFIG_MACH_STM32G4 || CONFIG_MACH_STM32L4
++  // STM32F1 selects uarts by remap rather than by alternate function
++  #if CONFIG_MACH_STM32F1
++    #define SB_AF GPIO_FUNCTION(0)
++  #else
++    #define SB_AF GPIO_FUNCTION(7)
++  #endif
++  SB_DECL_USART1("USART1_PA9_PA10", 0, "PA9,PA10");
++  SB_DECL_USART2("USART2_PA2_PA3", 1, "PA2,PA3");
++  SB_DECL_USART3("USART3_PB10_PB11", 2, "PB10,PB11");
++
++  static const struct sb_bus_info sb_bus[] = {
++    { USART1, SB_USART1, GPIO('A',9),  GPIO('A',10), SB_AF },
++    { USART2, SB_USART2, GPIO('A',2),  GPIO('A',3),  SB_AF },
++    { USART3, SB_USART3, GPIO('B',10), GPIO('B',11), SB_AF },
++  };
++#elif CONFIG_MACH_STM32F4
++  SB_DECL_USART1("USART1_PA9_PA10", 0, "PA9,PA10");
++  SB_DECL_USART2("USART2_PA2_PA3", 1, "PA2,PA3");
++  SB_DECL_USART3("USART3_PB10_PB11", 2, "PB10,PB11");
++  SB_DECL_UART4("UART4_PA0_PA1", 3, "PA0,PA1");
++  SB_DECL_USART6("USART6_PC6_PC7", 4, "PC6,PC7");
++  SB_DECL_USART6("USART6_PA11_PA12", 5, "PA11,PA12");
++
++  // USART3 and UART4 are missing on some chips (eg, stm32f401)
++  static const struct sb_bus_info sb_bus[] = {
++    [0] = { USART1, SB_USART1, GPIO('A',9),  GPIO('A',10), GPIO_FUNCTION(7) },
++    [1] = { USART2, SB_USART2, GPIO('A',2),  GPIO('A',3),  GPIO_FUNCTION(7) },
++  #if CONFIG_STM32_SERIAL_BRIDGE_USART3
++    [2] = { USART3, SB_USART3, GPIO('B',10), GPIO('B',11), GPIO_FUNCTION(7) },
++  #endif
++  #if CONFIG_STM32_SERIAL_BRIDGE_UART4
++    [3] = { UART4,  SB_UART4,  GPIO('A',0),  GPIO('A',1),  GPIO_FUNCTION(8) },
++  #endif
++    [4] = { USART6, SB_USART6, GPIO('C',6),  GPIO('C',7),  GPIO_FUNCTION(8) },
++    [5] = { USART6, SB_USART6, GPIO('A',11), GPIO('A',12), GPIO_FUNCTION(8) },
++  };
++#elif CONFIG_MACH_STM32H7
++  SB_DECL_USART1("USART1_PA9_PA10", 0, "PA9,PA10");
++  SB_DECL_USART1("USART1_PB6_PB7", 1, "PB6,PB7");
++  SB_DECL_USART2("USART2_PA2_PA3", 2, "PA2,PA3");
++  SB_DECL_USART3("USART3_PB10_PB11", 3, "PB10,PB11");
++
++  static const struct sb_bus_info sb_bus[] = {
++    { USART1, SB_USART1, GPIO('A',9),  GPIO('A',10), GPIO_FUNCTION(7) },
++    { USART1, SB_USART1, GPIO('B',6),  GPIO('B',7),  GPIO_FUNCTION(7) },
++    { USART2, SB_USART2, GPIO('A',2),  GPIO('A',3),  GPIO_FUNCTION(7) },
++    { USART3, SB_USART3, GPIO('B',10), GPIO('B',11), GPIO_FUNCTION(7) },
++  };
++#endif
++
++/****************************************************************
++ * IRQ handlers
++ ****************************************************************/
++
++static inline void
++sb_handle_irq(USART_TypeDef *usart, uint8_t idx)
++{
++    uint32_t sr = usart->SB_SR;
++    if (sr & SB_SR_RX)
++        serial_bridge_rx_byte(usart->SB_RDR, idx);
++    if (sr & SB_SR_TXE && usart->CR1 & USART_CR1_TXEIE) {
++        uint8_t data;
++        int ret = serial_bridge_get_tx_byte(&data, idx);
++        if (ret)
++            usart->CR1 = sb_uarts[idx].cr1;
++        else
++            usart->SB_TDR = data;
++    }
++}
++
++// The vector table is built at compile time, so each enabled uart gets
++// its own handler.  The irq stays quiet until the uart is configured.
++#define SB_DECL_IRQ(USARTx, IDX)                                        \
++    void USARTx##_SB_IRQHandler(void) { sb_handle_irq(USARTx, IDX); }   \
++    void USARTx##_sb_init(void) {                                       \
++        armcm_enable_irq(USARTx##_SB_IRQHandler, USARTx##_IRQn, 0);     \
++    }                                                                   \
++    DECL_INIT(USARTx##_sb_init)
++
++#if CONFIG_STM32_SERIAL_BRIDGE_USART1
++SB_DECL_IRQ(USART1, SB_USART1);
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART2
++SB_DECL_IRQ(USART2, SB_USART2);
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART3
++SB_DECL_IRQ(USART3, SB_USART3);
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_UART4
++SB_DECL_IRQ(UART4, SB_UART4);
++#endif
++#if CONFIG_STM32_SERIAL_BRIDGE_USART6
++SB_DECL_IRQ(USART6, SB_USART6);
++#endif
++
++/****************************************************************
++ * Public interface
++ ****************************************************************/
++
++// Enable TX interrupt for a specific USART
++void
++serial_bridge_enable_tx_irq(uint8_t uart_index)
++{
++    sb_uarts[uart_index].usart->CR1 = sb_uarts[uart_index].cr1
++                                      | USART_CR1_TXEIE;
++}
++
++// Configure a serial bridge UART - returns its index, or -1 if invalid
++int8_t
++serial_bridge_configure(uint8_t bus, uint8_t parity, uint8_t stop_bits
++                        , uint32_t baud)
++{
++    if (bus >= ARRAY_SIZE(sb_bus) || !sb_bus[bus].usart)
++        return -1;
++    const struct sb_bus_info *info = &sb_bus[bus];
++    if (sb_uarts[info->idx].usart)
++        // Each uart may only be used by one serial_bridge
++        return -1;
++
++    // Configure GPIO pins
++    gpio_peripheral(info->tx_pin, info->func, 0);
++    gpio_peripheral(info->rx_pin, info->func, 1);
++
++    // Enable peripheral clock
++    USART_TypeDef *usart = info->usart;
++    enable_pclock((uint32_t)usart);
++
++    // Build CR1 flags with parity configuration
++    uint32_t cr1 = SB_CR1_FLAGS;
++    if (parity != SB_PARITY_NONE) {
++        cr1 |= USART_CR1_PCE | USART_CR1_M0; // Enable parity, 9-bit word
++        if (parity == SB_PARITY_ODD)
++            cr1 |= USART_CR1_PS;
++    }
++
++    // The buffers must exist before the usart can raise an irq
++    serial_bridge_alloc(info->idx);
++    sb_uarts[info->idx].usart = usart;
++    sb_uarts[info->idx].cr1 = cr1;
++
++    // With 16x oversampling the BRR value is the divisor on all families
++    uint32_t pclk = get_pclock_frequency((uint32_t)usart);
++    usart->BRR = DIV_ROUND_CLOSEST(pclk, baud);
++    usart->CR2 = stop_bits == 2 ? 0x2 << USART_CR2_STOP_Pos : 0;
++    usart->CR3 = SB_CR3;
++    usart->CR1 = cr1;
++
++    return info->idx;
++}
+diff --git a/src/stm32/serial_bridge.h b/src/stm32/serial_bridge.h
+new file mode 100644
+index 00000000..adb396ab
+--- /dev/null
++++ b/src/stm32/serial_bridge.h
+@@ -0,0 +1,13 @@
++// STM32 serial bridge platform definitions
++//
++// Copyright (C) 2026  Aleksei Zhuravlev <alexey.g.zhuravlev@gmail.com>
++//
++// This file may be distributed under the terms of the GNU GPLv3 license.
++
++#ifndef __STM32_SERIAL_BRIDGE_H
++#define __STM32_SERIAL_BRIDGE_H
++
++// Number of uart peripherals that may be used as a serial bridge
++#define SERIAL_BRIDGE_CNT 5
++
++#endif // __STM32_SERIAL_BRIDGE_H
