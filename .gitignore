@@ -5,6 +5,10 @@
 tmp/
 # отдельный репозиторий форка Klipper (origin: azhuravlev/klipper)
 klipper/
+# окружение и кеши инструментов
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
+.ruff_cache/
+.DS_Store

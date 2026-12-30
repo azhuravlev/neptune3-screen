@@ -60,4 +60,9 @@ uv run ty check
 ```
 
 Документы: `doc/research.md` (аналоги и протокол экрана), `doc/delivery.md`
-(как ставить патч до апстрима), change `openspec/changes/add-screen-service`.
+(как ставить патч до апстрима), спеки поведения в `openspec/specs/`.
+
+## Лицензия
+
+GPL-3.0-or-later, текст в `LICENSE`. Патч Klipper `serial_bridge` —
+производная работа от [Klipper](https://github.com/Klipper3d/klipper) (GPLv3).
