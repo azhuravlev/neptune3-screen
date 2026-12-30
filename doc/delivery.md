@@ -42,7 +42,7 @@
 git clone https://github.com/<owner>/<repo>.git ~/<repo>
 ~/<repo>/install.sh
 cd ~/klipper-sb
-make menuconfig   # STM32F401, 32KiB bootloader, консоль USART1 PA10/PA9, мост на USART6
+make menuconfig   # STM32F401, 32KiB bootloader, консоль как в текущей прошивке, мост на USART6
 make
 cp out/klipper.bin /<sd>/ZNP_ROBIN_NANO.bin
 ```
@@ -63,6 +63,8 @@ managed_services: klipper
 uart: USART6_PA11_PA12
 baud: 115200
 ```
+
+Консоль бывает разной: стоковый конфиг Klipper для ZNP Robin Nano DW V2.2 указывает USART1 PA10/PA9, а у проверенного принтера была USART2 PA3/PA2 (в `make menuconfig` она видна только с `Enable extra low-level configuration options`). Узнать текущую можно по `RESERVE_PINS_serial` в data dictionary старой прошивки: он лежит в `klipper.bin` сжатым zlib.
 
 Moonraker обновит только Python-часть и перезапустит Klipper. Скрипты он не запускает. После обновления патча или Klipper с изменением протокола нужно снова запустить `install.sh`, `make` и прошить SD-картой.
 

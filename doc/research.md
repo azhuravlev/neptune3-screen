@@ -50,7 +50,7 @@
 | [MarlinFirmware/Marlin: extui/elegoo_neptune_3](https://github.com/MarlinFirmware/Marlin/tree/bugfix-2.1.x/Marlin/src/lcd/extui/elegoo_neptune_3) | Спецификация и реализация под сток | GPL-3 | сток 1.4.2 | **Портировать логику в хостовый сервис** |
 | [Klipper PR #6444](https://github.com/Klipper3d/klipper/pull/6444), ветка [E4ST2W3ST feature/serial-bridge](https://github.com/E4ST2W3ST/klipper/tree/feature/serial-bridge) | `serial_bridge.py` + `neptune_screen.py` как klippy extras | GPL-3 | сток | Сверить адреса и init-последовательность; код устарел, баг с нечанкованной записью ≥57 байт |
 | [zhangbo010/neptune3pro-klipper-screen-bridge](https://github.com/zhangbo010/neptune3pro-klipper-screen-bridge) | Мост USART6 → PTY, 2 файла, `bridge_*` команды | GPL-3 | кастом (KlipperLCD) | Ближайший аналог нашего моста, сверить размеры буферов и поведение при переполнении |
-| [joakimtoe/KlipperLCD](https://github.com/joakimtoe/KlipperLCD), форки [1nt](https://github.com/1nt/KlipperLCD), [LapisZuli-prog](https://github.com/LapisZuli-prog/KlipperLCD-Fixed) | Хостовый сервис через `klippy.sock`, экран перепаивается на хост | Apache-2.0 | кастом `.tft`, не шьётся на ревизии `_011_z05` | Взять `lcd.py`: парсер `5A A5` и отправку с `FF FF FF` |
+| [joakimtoe/KlipperLCD](https://github.com/joakimtoe/KlipperLCD), форки [1nt](https://github.com/1nt/KlipperLCD), [LapisZuli-prog](https://github.com/LapisZuli-prog/KlipperLCD-Fixed) | Хостовый сервис через `klippy.sock`, экран перепаивается на хост | Apache-2.0 | кастом `.tft` (тот же протокол `5A A5`), шьётся с microSD, ревизия `_011_z05` не помеха (см. ниже) | Взять `lcd.py`: парсер `5A A5` и отправку с `FF FF FF` |
 | [OpenNeptune3D/display_connector](https://github.com/OpenNeptune3D/display_connector) | N4: asyncio + Moonraker, библиотека `nextion` | GPL-3 | сток N4 | Ожидает Nextion-события `0x65`, для N3 напрямую не подходит |
 | [t1ngyu/neptune-screen](https://github.com/t1ngyu/neptune-screen) | Своя HMI-прошивка + сервис, 512000 baud | нет | кастом | Нет |
 | [Desuuuu/klipper dgus-display](https://github.com/Desuuuu/klipper/tree/dgus-display) | `[t5uid1]` для DWIN | GPL-3 | DWIN | Нет: экран TJC, DGUS-reloaded окирпичивает чип |
@@ -58,6 +58,25 @@
 
 Официальные прошивки экрана для сверки: [NARUTOfzr/Neptune_3_Pro_Plus_Max](https://github.com/NARUTOfzr/Neptune_3_Pro_Plus_Max),
 [Elegoo support files](https://us.elegoo.com/blogs/3d-printing/elegoo-neptune-3-pro-plus-max-fdm-3d-printer-support-files).
+
+## Проверка сервиса на принтере (2026-12-30)
+
+Neptune 3 Pro, ZNP Robin Nano DW v2.2, хост Orange Pi One (Python 3.12), Klipper `v0.14.0-20-g57330fa0` + `mcu-serial-bridge`, экран со стоковой прошивкой 1.4.2. Сервис запускался вручную: `PYTHONPATH=~/neptune3-screen/src python3 -m neptune3_screen`.
+
+- Работает: загрузка экрана и переподключение после перезапуска Klipper, температуры, преднагрев и охлаждение, пресеты включая LEVEL, список файлов и запуск печати, пауза, продолжение, отмена, страница печати, калибровка, Z-offset, оси, подсветка, advanced settings.
+- `com_star` при загрузке не нужен: экран принимает загрузку и нажатия без него. Marlin шлёт его только для восстановления после сбоя питания.
+- Найдено на железе и исправлено: подсветка с `initial_white: 1.0` показывалась инвертированной (состояние теперь отправляется при загрузке и при изменении); `SET_LED` ждал очереди движений (теперь `SYNC=0`); кнопки LEVEL (`0x1032` = `17`) и advanced settings (`0x103E` = `13`) не обрабатывались.
+- Экран сам опрашивает температуры (`0x1044` = `11` раз в 0,5 с на странице преднагрева), предлагает аппаратный тест после `page main` (`0x2202` = `0x0F`) и листает список файлов сам (`0x2198` = `2…9`).
+- Не выяснено: загрузочная анимация (`page boot`, `boot.j0.val`) на экране не видна, хотя команды уходят.
+- Пока свет и другие G-коды ждут окончания `M109`/`M190`: Klipper выполняет G-коды последовательно.
+
+## Перепрошивка экрана (проверено 2026-12-30)
+
+- Миф «кастомные `.tft` не шьются на `_011_z05`» растёт из [KlipperLCD#7](https://github.com/joakimtoe/KlipperLCD/issues/7). Автор сам закрыл его: файл был скачан битым, из zip всё прошилось. Та же ошибка «Model does not match TJC4827X243_011C» бывает и со стоковой прошивкой при битом скачивании ([NARUTOfzr#24](https://github.com/NARUTOfzr/Neptune_3_Pro_Plus_Max/issues/24), [#42](https://github.com/NARUTOfzr/Neptune_3_Pro_Plus_Max/issues/42)).
+- Плата `_011_z05` представляется загрузчику как `TJC4827X243_011C`. Экран Neptune 4 — тоже `TJC4827X243_011-Z05` ([r6e.dev](https://r6e.dev/neptune_4/hardware.html)).
+- Связка «мост USART6 через MCU + `.tft` KlipperLCD 20240129» работает у [zhangbo010](https://github.com/zhangbo010/neptune3pro-klipper-screen-bridge) на той же плате ZNP Robin Nano DW v2.2.
+- Риски: нужна разборка экрана (4 винта) для microSD; неудачная загрузка не кирпичит, стоковую 1.4.2 можно вернуть. Править UI можно только в китайском USART HMI. Прошивка по serial через мост на 115200 займёт 20+ минут (оценка), SD надёжнее.
+- Решение на 2026-12-30: сначала всё, что умеет стоковая прошивка (`doc/capabilities.md`), перепрошивка — следующим шагом, если стокового интерфейса не хватит.
 
 ## Что делать дальше
 
