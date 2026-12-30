@@ -7,7 +7,7 @@
 
 ## 2. install.sh
 
-- [ ] 2.1 Каркас `install.sh` с переменными путей (`KLIPPER_DIR`, `PRINTER_DATA`, `SB_DIR`), проверкой Python ≥ 3.11 и `set -eu`; проверка: `shellcheck install.sh` без замечаний, запуск со старым Python завершается понятной ошибкой
+- [x] 2.1 Каркас `install.sh` с переменными путей (`KLIPPER_DIR`, `PRINTER_DATA`, `SB_DIR`), проверкой Python ≥ 3.11 и `set -eu`; проверка: `shellcheck install.sh` без замечаний, запуск со старым Python завершается понятной ошибкой
 - [x] 2.2 Симлинк `serial_bridge.py` с заменой обычного файла и строкой в `.git/info/exclude`; проверка: на принтере `git -C ~/klipper status --porcelain` пуст, Moonraker показывает Klipper `is_dirty: false`, `pristine: true`. Пометку `-dirty` в версии Klipper ставит сам за любой `.py` или симлинк в `klippy/extras` (смотрит `git status --ignored`), её не убрать
 - [x] 2.3 Worktree `~/klipper-sb`: создание, перевод на коммит `~/klipper` с сохранением `.config`, `git apply` патча, ошибка с конфликтующими файлами; проверка: на принтере повторный запуск идемпотентен, `make olddefconfig && make` в `~/klipper-sb` с конфигом из `tmp/configs/neptune3pro.config` собирает прошивку с `USART6_PA11_PA12` в `out/klipper.dict`
 - [x] 2.4 Подсказка `make menuconfig` по `RESERVE_PINS_serial` из `mcu_constants` через Moonraker и запасной текст без Moonraker; проверка: на принтере подсказка называет USART2 PA3/PA2
@@ -17,8 +17,8 @@
 ## 3. Публикация и обновление
 
 - [x] 3.1 С подтверждением пользователя создать репозиторий `azhuravlev/neptune3-screen` на GitHub (видимость — по выбору пользователя) и запушить `master`; проверка: `git ls-remote` показывает `master`. Сделано 2026-12-30: публичный, GPL-3.0-or-later, автор в истории `alexey.g.zhuravlev@gmail.com`
-- [ ] 3.2 Описать в README установку (clone, `install.sh`, секции `printer.cfg` и `[update_manager neptune3-screen]`, прошивка с SD) и предупреждение про пересборку MCU при изменении `mcu.patch`; проверка: установка на принтере по README с нуля проходит
-- [ ] 3.3 Мигрировать принтер с ручного запуска по Migration Plan из design.md; проверка: Fluidd показывает `neptune3-screen` в обновлениях, обновление на тестовый коммит перезапускает службу и Klipper, экран работает
+- [x] 3.2 Описать в README установку (clone, `install.sh`, секции `printer.cfg` и `[update_manager neptune3-screen]`, прошивка с SD) и предупреждение про пересборку MCU при изменении `mcu.patch`; проверка: установка на принтере по README с нуля проходит
+- [x] 3.3 Мигрировать принтер с ручного запуска по Migration Plan из design.md; проверка: Fluidd показывает `neptune3-screen` в обновлениях, обновление на тестовый коммит перезапускает службу и Klipper, экран работает
 
 ## Workflow follow-up
 
