@@ -5,6 +5,7 @@ from neptune3_screen.protocol import Console
 from test_printing import printing
 
 PRINT = 0x5002
+TUNE = 0x5005
 DIALOG = 0x5004
 PAGE = 0x4203
 
@@ -58,6 +59,48 @@ def test_stop_declined():
     h.press((DIALOG, 2))
     assert h.sent == ["page 19"]
     assert h.gcodes == []
+
+
+def tune(select: int, step: int) -> Harness:
+    h = printing(
+        heater_bed={"target": 60.0, "temperature": 60.0},
+        gcode_move={"homing_origin": [0.0, 0.0, 0.0]},
+    )
+    h.press((PRINT, 3), (PAGE, 31), (TUNE, select), (TUNE, step))
+    return h
+
+
+def test_tune_bed_plus_5():
+    h = tune(2, 8)
+    h.press((TUNE, 10))
+    assert h.gcodes == ["SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=65"]
+    assert 'tune.tvalue.txt="65"' in h.sent
+
+
+def test_tune_z_down():
+    h = tune(6, 7)
+    h.press((TUNE, 11))
+    assert h.gcodes == ["SET_GCODE_OFFSET Z_ADJUST=-0.01 MOVE=1"]
+    assert 'tune.tvalue.txt="-0.01"' in h.sent
+    assert "vis bapply,1" in h.sent
+
+
+def test_tune_limits():
+    h = tune(4, 9)  # скорость, шаг 10
+    h.screen.status["gcode_move"]["speed_factor"] = 2.95
+    h.press((TUNE, 10))
+    h.screen.status["gcode_move"]["speed_factor"] = 0.15
+    h.press((TUNE, 11))
+    h.press((TUNE, 3), (TUNE, 10))  # обдув 0 % + 10
+    assert h.gcodes == ["M220 S300", "M220 S10", "M106 S26"]
+
+
+def test_tune_apply_probe():
+    h = tune(6, 7)
+    h.press((TUNE, 12))
+    assert h.gcodes == ["Z_OFFSET_APPLY_PROBE"]
+    h.finish()
+    assert "page dialog" in h.sent
 
 
 def test_tile_opens_tune_on_nozzle():

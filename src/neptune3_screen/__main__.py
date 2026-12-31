@@ -38,7 +38,12 @@ def subscribe_objects(screen: Screen) -> dict[str, list[str]]:
         "extruder": ["temperature", "target"],
         "heater_bed": ["temperature", "target"],
         "fan": ["speed"],
-        "gcode_move": ["speed_factor", "extrude_factor", "gcode_position"],
+        "gcode_move": [
+            "speed_factor",
+            "extrude_factor",
+            "gcode_position",
+            "homing_origin",
+        ],
         "toolhead": ["position", "axis_minimum", "axis_maximum"],
         screen.light: ["color_data"],
         screen.sensor: ["filament_detected", "enabled"],

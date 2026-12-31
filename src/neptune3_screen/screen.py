@@ -21,6 +21,7 @@ from .messages import Messages
 from .prepare import Prepare
 from .printing import Printing
 from .settings import Settings
+from .tune import Tune
 
 __all__ = ["DEFAULT_PRESETS", "GcodeDone", "Screen", "display_name", "service_version"]
 
@@ -30,7 +31,7 @@ KEY_BED_LEVEL = 0x1044  # опросы страниц: pretemp (11) и серд�
 FIRMWARE_REQUIRED = "Screen firmware n3s-3 required"
 
 
-class Screen(Dashboard, Printing, Prepare, Messages, Settings):
+class Screen(Dashboard, Printing, Tune, Prepare, Messages, Settings):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.load_state()
