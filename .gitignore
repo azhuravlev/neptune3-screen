@@ -5,6 +5,8 @@
 tmp/
 # отдельный репозиторий форка Klipper (origin: azhuravlev/klipper)
 klipper/
+# отдельный репозиторий прошивки экрана (origin: azhuravlev/neptune3-screen-firmware)
+firmware/
 # окружение и кеши инструментов
 .venv/
 __pycache__/

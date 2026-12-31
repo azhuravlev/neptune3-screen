@@ -7,6 +7,9 @@
 (webhooks `serial_bridge/*`, данные в base64). Форк лежит в `klipper/`:
 это отдельный git-репозиторий (origin `azhuravlev/klipper`), во внешний
 репозиторий он не входит. Коммиты по патчу делаются внутри `klipper/`.
+Прошивка экрана (`.HMI` в LFS, текстовый экспорт, инструкция сборки) — тоже
+отдельный репозиторий в `firmware/` (origin `azhuravlev/neptune3-screen-firmware`),
+коммиты по прошивке делаются внутри `firmware/`.
 
 ## Правила
 
