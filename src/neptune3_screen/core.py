@@ -30,6 +30,7 @@ NOZZLE, BED = "extruder", "heater_bed"
 KEY_HARDWARE_TEST = 0x2202
 KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
+KEY_NUMBER = 0x4204  # число с kbd_num в режиме 1 (кадр 42, как консоль)
 INTERFACE = 2  # n3s-3; n3s-1/2 шлют 1, сток — ничего
 
 GCODE_ERROR_PAGES = (
@@ -133,6 +134,8 @@ class Core:
         self.print_meta: dict = {}  # метаданные печатаемого файла из Moonraker
         self.layer = 0  # принятый номер слоя текущей печати
         self.layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
+        self.pause_layer = 0  # пауза на этом слое; 0 — не задана
+        self.tune_select = "nozzle"  # величина на странице tune
         self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
         self.preview_ok = False
         self.preview_lock = asyncio.Lock()
@@ -180,6 +183,10 @@ class Core:
 
     def on_print_state(self, old: str, new: str) -> None:
         """Смена состояния печати; разделы переопределяют."""
+
+    def on_number(self, text: str) -> None:
+        """Число, набранное на kbd_num; разделы переопределяют."""
+        log.info("unexpected number %r", text)
 
     # Действия Klipper. Статус обновляется сразу, не дожидаясь подписки,
     # чтобы следующие нажатия считались от нового значения.

@@ -123,8 +123,8 @@ def test_screen_did_not_answer_page_boot(caplog):
 
 def test_shown_page_reported_by_screen():
     h = booted()
-    h.press((0x4203, 12))
-    assert h.screen.page == 12 and h.sent == []
+    h.press((0x4203, 13))  # страница без полей от сервиса
+    assert h.screen.page == 13 and h.sent == []
 
 
 def test_service_version_from_pyproject():

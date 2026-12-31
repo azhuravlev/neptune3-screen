@@ -6,7 +6,18 @@ import math
 from datetime import timedelta
 from pathlib import Path
 
-from .core import AMBER, BED, BLUE, GREEN, NOZZLE, RED, Core, Handler, display_name
+from .core import (
+    ACTIVE_PRINT,
+    AMBER,
+    BED,
+    BLUE,
+    GREEN,
+    NOZZLE,
+    RED,
+    Handler,
+    display_name,
+)
+from .dialog import Button, Dialog
 from .files import read_preview
 from .moonraker import MoonrakerError
 from .thumbs import thumbnail
@@ -27,6 +38,7 @@ KEY_RESUME_PRINT = 0x100C
 KEY_FILAMENT_CHECK = 0x105E
 KEY_PRINT_FILE = 0x2198
 KEY_PRINT_PAGE = 0x5002
+TUNE_TILES = {3: "z", 5: "nozzle", 6: "speed"}  # плитка printpause -> величина tune
 
 
 def duration_text(seconds: float) -> str:
@@ -54,7 +66,7 @@ def hours_minutes(seconds: float) -> str:
     return f"{minutes // 60}:{minutes % 60:02d}"
 
 
-class Printing(Core):
+class Printing(Dialog):
     def register(self) -> dict[int, Handler]:
         return {
             KEY_STOP_PRINT: self.on_stop,
@@ -111,6 +123,7 @@ class Printing(Core):
         info = self.get("print_stats", "info", {}) or {}
         if info.get("current_layer"):
             self.layer = int(info["current_layer"])
+            self.check_pause_layer()
             return
         layer = self.layer_by_z()
         if layer <= self.layer:
@@ -121,6 +134,24 @@ class Printing(Core):
             self.layer_seen = (layer, now)
         elif now - self.layer_seen[1] >= LAYER_HOLD:
             self.layer, self.layer_seen = layer, None
+            self.check_pause_layer()
+
+    def check_pause_layer(self) -> None:
+        """Пауза на слое: PAUSE один раз при первом достижении слоя."""
+        if self.pause_layer and self.layer >= self.pause_layer:
+            log.info("pause at layer %d", self.pause_layer)
+            self.pause_layer = 0
+            self.gcode("PAUSE")
+
+    def on_number(self, text: str) -> None:
+        """Номер слоя для паузы с kbd_num; принимается только больше текущего."""
+        try:
+            layer = int(text.strip())
+        except ValueError:
+            log.info("pause at layer: not a number %r", text)
+            return
+        if self.print_state() in ("printing", "paused") and layer > self.layer:
+            self.pause_layer = layer
 
     def layer_text(self) -> str:
         total = self.total_layers()
@@ -149,6 +180,8 @@ class Printing(Core):
         return (message or text).replace('"', "'"), color
 
     def on_print_state(self, old: str, new: str) -> None:
+        if new not in ("printing", "paused"):
+            self.pause_layer = 0  # пауза на слое живёт до конца печати
         if new == "printing" and old != "paused":
             self.show_print_start()
         elif new == "paused":
@@ -162,6 +195,7 @@ class Printing(Core):
         """Новая печать: сбросить слой, взять метаданные, миниатюру и открыть printpause."""
         filename = self.get("print_stats", "filename", "")
         self.layer, self.layer_seen, self.print_meta = 0, None, {}
+        self.pause_layer = 0
         self.send(f'printpause.t0.txt="{display_name(filename)}"')
         self.send("dim=multiset.h0.val")
         self.send("page printpause")
@@ -209,6 +243,8 @@ class Printing(Core):
         paused = self.print_state() == "paused"
         self.send(f"printpause.p0.pic={RESUME_ICON if paused else PAUSE_ICON}")
         self.send(f'printpause.tpause.txt="{"Resume" if paused else "Pause"}"')
+        mark = f"L{self.pause_layer}" if self.pause_layer else ""
+        self.send(f'printpause.tpal.txt="{mark}"')
 
     def show_finish_fields(self) -> None:
         name = display_name(self.get("print_stats", "filename", ""))
@@ -250,13 +286,53 @@ class Printing(Core):
     def on_print_page(self, value: int) -> bool:
         if value in (1, 12):  # ⌂ на странице печати, Home на printfinish
             self.send("page main")
+        elif value == 2:
+            self.pause_resume()
+        elif value in TUNE_TILES:
+            self.tune_select = TUNE_TILES[value]
+            self.send("page tune")
+        elif value == 4:
+            self.ask_stop()
         elif value == 7:
             self.toggle_light()
+        elif value == 9:
+            self.send("page objects")
+        elif value == 10:
+            self.pause_at_layer()
         elif value == 11:
             self.open_last_file()
         else:
             return False
         return True
+
+    def pause_resume(self) -> None:
+        """Пауза и продолжение без подтверждения: пауза обратима."""
+        state = self.print_state()
+        if state == "printing":
+            self.gcode("PAUSE")
+        elif state == "paused":
+            if not self.filament_present():
+                self.send("page nofilament")
+                return
+            self.gcode("RESUME")
+
+    def ask_stop(self) -> None:
+        if self.print_state() not in ACTIVE_PRINT:
+            return
+        self.ask(
+            "Stop print?",
+            "The print will be cancelled and cannot be resumed.",
+            [Button("Stop", RED, lambda: self.gcode("CANCEL_PRINT")), Button("Cancel")],
+        )
+
+    def pause_at_layer(self) -> None:
+        """Повторное нажатие снимает паузу; иначе номер слоя с kbd_num (режим 1)."""
+        if self.pause_layer:
+            self.pause_layer = 0
+            self.send('printpause.tpal.txt=""')
+            return
+        self.send("kbd_num.mode.val=1")
+        self.send("page kbd_num")
 
     # Миниатюра в глобальной printpause.va1
 

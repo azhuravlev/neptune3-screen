@@ -2,7 +2,7 @@
 
 import logging
 
-from .core import ACTIVE_PRINT, Core, Handler
+from .core import ACTIVE_PRINT, KEY_NUMBER, Core, Handler
 from .protocol import Console
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,9 @@ class Messages(Core):
         self.send("console.slt0.txt=console.buf.txt")
 
     def on_console(self, event: Console) -> None:
+        if event.addr == KEY_NUMBER:
+            self.on_number(event.text)
+            return
         if event.addr != KEY_CONSOLE:
             log.info("unsupported console addr=0x%04X %r", event.addr, event.text)
             return
