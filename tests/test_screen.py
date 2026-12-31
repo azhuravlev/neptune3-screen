@@ -179,6 +179,12 @@ def test_own_firmware_no_boot_retry():
     assert h.sent.count("page boot") == 1 and h.screen.own_firmware
 
 
+def test_shown_page_reported_by_screen():
+    h = booted()
+    h.press((0x4203, 12))
+    assert h.screen.page == 12 and h.sent == []
+
+
 def test_service_version_from_pyproject():
     from neptune3_screen.screen import service_version
 
