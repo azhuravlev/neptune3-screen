@@ -1,26 +1,37 @@
 """Печать: смена состояния, страница печати, превью, пауза, отмена, запуск файла."""
 
 import asyncio
+import logging
+import math
+from datetime import timedelta
 from pathlib import Path
 
 from .core import AMBER, BED, BLUE, GREEN, NOZZLE, RED, Core, Handler, display_name
 from .files import read_preview
+from .moonraker import MoonrakerError
 from .thumbs import thumbnail
 
-THUMB_BACKGROUND = (24, 28, 37)  # плитка превью
+log = logging.getLogger(__name__)
+
+PRINT_PAGE, FINISH_PAGE = 19, 24
+THUMB_BACKGROUND = (20, 23, 28)  # фон страниц n3s-3 под миниатюрой 160
 PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
 TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
+LAYER_HOLD = 2.0  # с: больший слой по Z принимается, если держится столько
+PAUSE_ICON, RESUME_ICON = 209, 210
 
 KEY_STOP_PRINT = 0x1008
 KEY_PAUSE_PRINT = 0x100A
 KEY_RESUME_PRINT = 0x100C
 KEY_FILAMENT_CHECK = 0x105E
 KEY_PRINT_FILE = 0x2198
+KEY_PRINT_PAGE = 0x5002
 
 
-def print_time(seconds: float) -> str:
+def duration_text(seconds: float) -> str:
+    """42m, 3h 0m."""
     minutes = int(seconds) // 60
-    return f"{minutes // 60} h {minutes % 60} min"
+    return f"{minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"{minutes}m"
 
 
 def png_colpic(
@@ -50,18 +61,68 @@ class Printing(Core):
             KEY_RESUME_PRINT: self.on_resume,
             KEY_FILAMENT_CHECK: self.on_filament_check,
             KEY_PRINT_FILE: self.on_print_file,
+            KEY_PRINT_PAGE: self.on_print_page,
+        }
+
+    def pages(self) -> dict:
+        return {
+            PRINT_PAGE: self.show_print_page,
+            FINISH_PAGE: self.show_finish_fields,
         }
 
     def progress(self) -> int:
         return int(self.get("virtual_sdcard", "progress") * 100)
 
     def remaining(self) -> float:
-        """Остаток печати в секундах по прогрессу."""
+        """Остаток в секундах: по оценке слайсера, а без неё — по прогрессу."""
         progress = self.get("virtual_sdcard", "progress")
         duration = self.get("print_stats", "print_duration")
+        estimated = self.print_meta.get("estimated_time") or 0
+        if estimated:
+            # печать дольше оценки: остаток пропорционально непройденной части файла
+            left = estimated - duration
+            return left if left > 0 else estimated * (1 - progress)
         if progress <= 0:
             return 0.0
         return max(duration / progress - duration, 0.0)
+
+    # Слой: print_stats.info, а без него по Z, как во Fluidd (getPrintLayer)
+
+    def total_layers(self) -> int:
+        info = self.get("print_stats", "info", {}) or {}
+        return int(info.get("total_layer") or self.print_meta.get("layer_count") or 0)
+
+    def layer_by_z(self) -> int:
+        height = self.print_meta.get("layer_height") or 0
+        first = self.print_meta.get("first_layer_height") or height
+        z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
+        if not height or z <= 0:
+            return 0
+        layer = max(math.ceil((z - first) / height - 1e-4) + 1, 1)
+        total = self.total_layers()
+        return min(layer, total) if total else layer
+
+    def update_layer(self) -> None:
+        """Слой по Z растёт, только если держится LAYER_HOLD: z-hop его не сдвигает."""
+        info = self.get("print_stats", "info", {}) or {}
+        if info.get("current_layer"):
+            self.layer = int(info["current_layer"])
+            return
+        layer = self.layer_by_z()
+        if layer <= self.layer:
+            self.layer_seen = None
+            return
+        now = self.clock()
+        if self.layer_seen is None or self.layer_seen[0] != layer:
+            self.layer_seen = (layer, now)
+        elif now - self.layer_seen[1] >= LAYER_HOLD:
+            self.layer, self.layer_seen = layer, None
+
+    def layer_text(self) -> str:
+        total = self.total_layers()
+        if total:
+            return f"layer {self.layer or '-'}/{total}"
+        return f"layer {self.layer}" if self.layer else ""
 
     def heating(self, heater: str) -> bool:
         return self.target(heater) > self.temperature(heater) + 3
@@ -89,34 +150,98 @@ class Printing(Core):
         elif new == "paused":
             self.send("page printpause")
         elif new == "complete":
-            self.send("printpause.printprocess.val=100")
-            self.send('printpause.printvalue.txt="100"')
-            self.send("page printfinish")
+            self.show_print_finish()
         elif new in ("cancelled", "error"):
             self.send("page main")
 
     def show_print_start(self) -> None:
-        name = display_name(self.get("print_stats", "filename", ""))
-        self.send(f'printpause.t0.txt="{name}"')
-        self.send("restFlag1=0")
-        self.send("restFlag2=1")
+        """Новая печать: сбросить слой, взять метаданные, миниатюру и открыть printpause."""
+        filename = self.get("print_stats", "filename", "")
+        self.layer, self.layer_seen, self.print_meta = 0, None, {}
+        self.send(f'printpause.t0.txt="{display_name(filename)}"')
         self.send("dim=multiset.h0.val")
         self.send("page printpause")
+        if filename:
+            self.spawn(self.load_meta(filename))
+            self.spawn(self.preview(self.gcodes_dir / filename))
 
-    def show_print_data(self) -> None:
-        speed = round(self.get("gcode_move", "speed_factor", 1.0) * 100)
-        fan = round(self.get("fan", "speed") * 255)
-        z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
-        self.send(f'printpause.printspeed.txt="{speed}"')
-        self.send(f'printpause.fanspeed.txt="{fan}"')
-        self.send(f"printpause.zvalue.val={round(z * 10)}")
-        duration = self.get("print_stats", "print_duration")
-        self.send(f'printpause.printtime.txt="{print_time(duration)}"')
-        self.show_progress()
+    async def load_meta(self, filename: str) -> None:
+        if self.moonraker is None:
+            return
+        try:
+            meta = await self.moonraker.metadata(filename)
+        except MoonrakerError as e:
+            log.warning("metadata of %s: %s", filename, e)
+            return
+        if self.get("print_stats", "filename", "") == filename:
+            self.print_meta = meta
 
-    def show_progress(self) -> None:
+    def show_print_page(self) -> None:
+        if self.print_state() not in ("printing", "paused"):
+            return
+        text, color = self.status_line()
+        self.send(f'printpause.tstatus.txt="{text}"')
+        self.send(f"printpause.tstatus.bco={color}")
+        name = display_name(self.get("print_stats", "filename", ""))
+        self.send(f'printpause.t0.txt="{name}"')
         self.send(f"printpause.printprocess.val={self.progress()}")
-        self.send(f'printpause.printvalue.txt="{self.progress()}"')
+        self.send(f'printpause.printvalue.txt="{self.progress()}%"')
+        left = self.remaining()
+        until = (self.now() + timedelta(seconds=left)).strftime("%H:%M")
+        self.send(
+            f'printpause.printtime.txt="left {hours_minutes(left)} · until {until}"'
+        )
+        z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
+        parts = [p for p in (self.layer_text(), f"Z {z:.1f}") if p]
+        self.send(f'printpause.tlayer.txt="{" · ".join(parts)}"')
+        for heater, field in ((NOZZLE, "nozzletemp"), (BED, "bedtemp")):
+            temps = f"{self.temperature(heater)}/{self.target(heater)}"
+            self.send(f'printpause.{field}.txt="{temps} "')
+        speed = round(self.get("gcode_move", "speed_factor", 1.0) * 100)
+        flow = round(self.get("gcode_move", "extrude_factor", 1.0) * 100)
+        self.send(f'printpause.tspeed.txt="S {speed}% \\rF {flow}% "')
+        fan = round(self.get("fan", "speed") * 100)
+        self.send(f'printpause.tfan.txt="{fan}% "')
+        paused = self.print_state() == "paused"
+        self.send(f"printpause.p0.pic={RESUME_ICON if paused else PAUSE_ICON}")
+        self.send(f'printpause.tpause.txt="{"Resume" if paused else "Pause"}"')
+
+    def show_finish_fields(self) -> None:
+        name = display_name(self.get("print_stats", "filename", ""))
+        duration = duration_text(self.get("print_stats", "print_duration"))
+        self.send(f'printfinish.t0.txt="{name}"')
+        self.send(f'printfinish.t4.txt="{duration}"')
+
+    def show_print_finish(self) -> None:
+        self.show_finish_fields()
+        self.send("page printfinish")
+
+    # Print again: последний напечатанный файл
+
+    def last_file(self) -> str:
+        """Последний напечатанный файл, если он ещё есть."""
+        name = self.get("print_stats", "filename", "") or ""
+        return name if name and (self.gcodes_dir / name).is_file() else ""
+
+    def open_last_file(self) -> None:
+        last = self.last_file()
+        if not last:
+            return
+        self.selected = last
+        self.send(f'askprint.t0.txt="{display_name(last)}"')
+        self.send("page askprint")
+        self.spawn(self.askprint_preview(self.gcodes_dir / last))
+
+    def on_print_page(self, value: int) -> bool:
+        if value in (1, 12):  # ⌂ на странице печати, Home на printfinish
+            self.send("page main")
+        elif value == 7:
+            self.toggle_light()
+        elif value == 11:
+            self.open_last_file()
+        else:
+            return False
+        return True
 
     # Миниатюра в глобальной printpause.va1
 

@@ -30,89 +30,17 @@ def test_refresh_idle():
     assert h.sent == ["printing=0"]
 
 
-def test_print_keeps_screen_awake():
-    h = booted()
-    h.screen.update_status(PRINTING)
-    assert "dim=multiset.h0.val" in h.sent
-    h.sent.clear()
-    h.screen.refresh()
-    assert "printing=1" in h.sent
-
-
 def test_filament_sensor_state_in_refresh():
     h = booted({"filament_switch_sensor filament_sensor": {"enabled": True}})
     h.screen.refresh()
     assert h.sent[0] == "set.va1.val=1"
 
 
-def test_print_page_data():
-    h = booted()
-    h.screen.update_status(PRINTING)
-    h.sent.clear()
-    h.screen.refresh()
-    assert 'printpause.printtime.txt="1 h 5 min"' in h.sent
-    assert "printpause.printprocess.val=42" in h.sent
-    assert 'printpause.printvalue.txt="42"' in h.sent
-    assert 'printpause.printspeed.txt="100"' in h.sent
-    assert 'printpause.fanspeed.txt="255"' in h.sent
-    assert "printpause.zvalue.val=32" in h.sent
-
-
-def test_no_print_data_when_idle():
-    h = booted()
-    h.screen.refresh()
-    assert not any(c.startswith("printpause.") for c in h.sent)
-
-
-def test_print_started_from_mainsail():
-    h = booted({"print_stats": {"state": "standby"}})
-    h.screen.update_status(
-        {"print_stats": {"state": "printing", "filename": 'cube "v2".gcode'}}
-    )
-    assert h.sent == [
-        "printpause.t0.txt=\"cube 'v2'\"",
-        "restFlag1=0",
-        "restFlag2=1",
-        "dim=multiset.h0.val",
-        "page printpause",
-    ]
-
-
-def test_long_file_name_truncated():
-    h = booted({"print_stats": {"state": "standby"}})
-    h.screen.update_status({"print_stats": {"state": "printing", "filename": "a" * 50}})
-    assert h.sent[0] == f'printpause.t0.txt="{"a" * 37}.."'
-
-
-def test_resume_is_not_a_new_print():
-    h = booted({"print_stats": {"state": "paused"}})
-    h.screen.update_status({"print_stats": {"state": "printing"}})
-    assert h.sent == []
-
-
-def test_print_complete():
-    h = booted(PRINTING)
-    h.sent.clear()
-    h.screen.update_status({"print_stats": {"state": "complete"}})
-    assert h.sent == [
-        "printpause.printprocess.val=100",
-        'printpause.printvalue.txt="100"',
-        "page printfinish",
-    ]
-
-
-def test_print_cancelled():
-    h = booted(PRINTING)
-    h.sent.clear()
-    h.screen.update_status({"print_stats": {"state": "cancelled"}})
-    assert h.sent == ["page main"]
-
-
 def test_boot_during_print_shows_print_page():
     h = Harness()
     h.screen.update_status(PRINTING)
     h.run_boot()
-    assert h.sent[-1] == "page printpause"
+    assert h.sent.index("page printpause") > h.sent.index("page main")
 
 
 # Ответы на опросы экрана

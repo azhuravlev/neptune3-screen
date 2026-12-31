@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import DEFAULT_CONFIG, load_config
 from .klippy import KlippyClient, KlippyError
+from .moonraker import Moonraker
 from .protocol import Console, FrameParser, encode
 from .screen import DEFAULT_PRESETS, GcodeDone, Screen
 
@@ -37,7 +38,7 @@ def subscribe_objects(screen: Screen) -> dict[str, list[str]]:
         "extruder": ["temperature", "target"],
         "heater_bed": ["temperature", "target"],
         "fan": ["speed"],
-        "gcode_move": ["speed_factor", "gcode_position"],
+        "gcode_move": ["speed_factor", "extrude_factor", "gcode_position"],
         "toolhead": ["position", "axis_minimum", "axis_maximum"],
         screen.light: ["color_data"],
         screen.sensor: ["filament_detected", "enabled"],
@@ -223,6 +224,7 @@ async def run(
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    config = load_config(Path(args.config).expanduser())
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
@@ -235,7 +237,8 @@ def main(argv: list[str] | None = None) -> None:
             state_path=Path(args.state).expanduser(),
             light=args.light,
             filament_sensor=args.filament_sensor,
-            config=load_config(Path(args.config).expanduser()),
+            config=config,
+            moonraker=Moonraker(config.moonraker),
         )
     )
 

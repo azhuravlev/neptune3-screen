@@ -7,12 +7,15 @@
 import asyncio
 import logging
 import os
+import time
 import tomllib
 from collections.abc import Callable, Coroutine
+from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .config import Config
+from .moonraker import Moonraker
 from .protocol import Touch
 
 log = logging.getLogger(__name__)
@@ -92,8 +95,12 @@ class Core:
         light: str = "LED_Light",
         filament_sensor: str = "filament_sensor",
         config: Config | None = None,
+        moonraker: Moonraker | None = None,
     ) -> None:
         self.config = config or Config()
+        self.moonraker = moonraker
+        self.clock: Callable[[], float] = time.monotonic  # подменяют тесты
+        self.now: Callable[[], datetime] = datetime.now
         self._send = send
         self._gcode = gcode
         self.spawn = spawn or (
@@ -122,6 +129,9 @@ class Core:
         self.unit = 10  # шаг температуры
         self.preset_select = 0
         self.axis_step = 1.0
+        self.print_meta: dict = {}  # метаданные печатаемого файла из Moonraker
+        self.layer = 0  # принятый номер слоя текущей печати
+        self.layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
         self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
         self.preview_ok = False
         self.preview_lock = asyncio.Lock()
@@ -252,3 +262,18 @@ class Core:
     def on_page(self, value: int) -> None:
         self.page = value
         self.show_page()
+
+    # Подсветка: главная и страница печати
+
+    def light_on(self) -> bool:
+        data = self.get(self.light, "color_data", [])
+        return any(v > 0 for color in data for v in color)
+
+    def toggle_light(self) -> None:
+        level = int(not self.light_on())
+        self.gcode(
+            f"SET_LED LED={self.light_name} RED={level} GREEN={level} "
+            # SYNC=0: не ждать очереди движений, иначе свет переключается с задержкой
+            f"BLUE={level} WHITE={level} SYNC=0"
+        )
+        self.status.setdefault(self.light, {})["color_data"] = [[level] * 4]

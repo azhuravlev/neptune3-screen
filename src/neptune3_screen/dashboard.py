@@ -29,15 +29,6 @@ class Dashboard(Printing):
             return self.macros[:FAVORITES]
         return [m for m in wanted if m in self.all_macros][:FAVORITES]
 
-    def last_file(self) -> str:
-        """Последний напечатанный файл, если он ещё есть."""
-        name = self.get("print_stats", "filename", "") or ""
-        return name if name and (self.gcodes_dir / name).is_file() else ""
-
-    def light_on(self) -> bool:
-        data = self.get(self.light, "color_data", [])
-        return any(v > 0 for color in data for v in color)
-
     def show_main(self) -> None:
         text, color = self.status_line()
         self.send(f'main.tstatus.txt="{text}"')
@@ -70,31 +61,11 @@ class Dashboard(Printing):
         if self.page == MAIN_PAGE:
             self.show_picture("main.cpl", "main.thv.txt", bool(text))
 
-    def toggle_light(self) -> None:
-        level = int(not self.light_on())
-        self.gcode(
-            f"SET_LED LED={self.light_name} RED={level} GREEN={level} "
-            # SYNC=0: не ждать очереди движений, иначе свет переключается с задержкой
-            f"BLUE={level} WHITE={level} SYNC=0"
-        )
-        self.status.setdefault(self.light, {})["color_data"] = [[level] * 4]
-        self.send(f"main.tlight.pco={AMBER if level else TEXT}")
-
-    def open_last_file(self) -> None:
-        last = self.last_file()
-        if not last:
-            return
-        self.selected = last
-        self.send(f'askprint.t0.txt="{display_name(last)}"')
-        self.send("page askprint")
-        self.spawn(self.askprint_preview(self.gcodes_dir / last))
-
     def on_main(self, value: int) -> bool:
         active = self.print_state() in ACTIVE_PRINT
         favorites = self.favorites()
         if value == 1:
-            if active:
-                self.show_print_data()
+            if active:  # данные шлём, когда страница сообщит о показе
                 self.send("page printpause")
         elif value in (2, 3):
             self.send("page pretemp")
@@ -109,6 +80,7 @@ class Dashboard(Printing):
                 self.gcode("M84")
         elif value == 11:
             self.toggle_light()
+            self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
         elif 20 <= value < 20 + FAVORITES:
             if value - 20 < len(favorites):
                 self.gcode(favorites[value - 20])

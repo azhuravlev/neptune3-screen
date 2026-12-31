@@ -45,6 +45,8 @@ class Harness:
             **options,
         )
         self.screen.set_settings(SETTINGS)
+        self.time = 0.0  # монотонные часы сервиса, тесты двигают их сами
+        self.screen.clock = lambda: self.time
 
     def _gcode(self, script, done) -> None:
         self.gcodes.append(script)
@@ -61,6 +63,7 @@ class Harness:
             await task
 
         asyncio.run(run())
+        self.run_spawned()  # превью и метаданные печати, начатые загрузкой
 
     def boot(self, state="standby", **status) -> "Harness":
         self.screen.update_status({"print_stats": {"state": state}, **TEMPS, **status})

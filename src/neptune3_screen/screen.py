@@ -52,12 +52,12 @@ class Screen(Dashboard, Printing, Prepare, Messages, Settings):
         return True
 
     def refresh(self) -> None:
+        if self.print_state() == "printing":
+            self.update_layer()
         self.show_page()
         self.show_sensor()
-        # своя прошивка не гасит экран, пока printing=1; стоковая отбросит команду
+        # n3s-3 не гасит экран, пока printing=1
         self.send(f"printing={int(self.print_state() in ACTIVE_PRINT)}")
-        if self.print_state() in ACTIVE_PRINT:
-            self.show_print_data()
 
     async def boot(self) -> None:
         self.booted = self.blocked = False
