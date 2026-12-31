@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 
+from .config import DEFAULT_CONFIG, load_config
 from .klippy import KlippyClient, KlippyError
 from .protocol import Console, FrameParser, encode
 from .screen import DEFAULT_PRESETS, GcodeDone, Screen
@@ -53,6 +54,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--state",
         default="~/printer_data/config/neptune3-screen.json",
         help="файл с пресетами, изменёнными на экране (по умолчанию %(default)s)",
+    )
+    parser.add_argument(
+        "--config",
+        default=str(DEFAULT_CONFIG),
+        help="конфиг сервиса: избранные макросы, Moonraker, позиции (по умолчанию %(default)s)",
     )
     parser.add_argument(
         "--light",
@@ -215,6 +221,7 @@ def main(argv: list[str] | None = None) -> None:
             state_path=Path(args.state).expanduser(),
             light=args.light,
             filament_sensor=args.filament_sensor,
+            config=load_config(Path(args.config).expanduser()),
         )
     )
 

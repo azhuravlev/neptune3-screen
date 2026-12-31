@@ -12,6 +12,7 @@ from collections.abc import Callable, Coroutine
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from .config import Config
 from .protocol import Touch
 
 log = logging.getLogger(__name__)
@@ -77,7 +78,9 @@ class Core:
         state_path: Path | None = None,
         light: str = "LED_Light",
         filament_sensor: str = "filament_sensor",
+        config: Config | None = None,
     ) -> None:
+        self.config = config or Config()
         self._send = send
         self._gcode = gcode
         self.spawn = spawn or (
