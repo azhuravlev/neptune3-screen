@@ -16,6 +16,7 @@ class FakeKlippy:
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
         self.interface: int | None = 2
+        self.subscribed: dict[str, list[str]] = {}
         self.connections = 0
         self.writers: list[asyncio.StreamWriter] = []
         self.changed = asyncio.Event()
@@ -90,6 +91,7 @@ class FakeKlippy:
         if method == "objects/list":
             return {"objects": self.objects}
         if method == "objects/subscribe":
+            self.subscribed = params["objects"]
             return {"eventtime": 0.0, "status": self.status}
         if method == "serial_bridge/send":
             data = base64.b64decode(params["data"])

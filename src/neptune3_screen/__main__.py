@@ -18,8 +18,22 @@ PRESET_NAMES = ("PLA", "ABS", "PETG", "TPU", "LEVEL")
 def subscribe_objects(screen: Screen) -> dict[str, list[str]]:
     return {
         "webhooks": ["state", "state_message"],
-        "print_stats": ["state", "filename", "print_duration"],
+        # info: current_layer/total_layer, если слайсер шлёт SET_PRINT_STATS_INFO
+        "print_stats": ["state", "filename", "print_duration", "info"],
         "virtual_sdcard": ["progress"],
+        "display_status": ["message"],  # M117
+        "exclude_object": ["objects", "excluded_objects", "current_object"],
+        "bed_mesh": [
+            "profile_name",
+            "profiles",
+            "mesh_min",
+            "mesh_max",
+            "mesh_matrix",
+            "probed_matrix",
+        ],
+        "screws_tilt_adjust": ["error", "results"],
+        "manual_probe": ["is_active", "z_position"],
+        "configfile": ["warnings"],
         "extruder": ["temperature", "target"],
         "heater_bed": ["temperature", "target"],
         "fan": ["speed"],

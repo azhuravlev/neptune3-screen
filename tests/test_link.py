@@ -46,6 +46,23 @@ def test_stock_screen_stays_on_boot(tmp_path):
     run_service(tmp_path, scenario, interface=None)
 
 
+def test_subscriptions(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        subscribed = fake.subscribed
+        assert "info" in subscribed["print_stats"]
+        assert subscribed["display_status"] == ["message"]
+        assert "excluded_objects" in subscribed["exclude_object"]
+        assert {"profile_name", "profiles", "probed_matrix", "mesh_min"} <= set(
+            subscribed["bed_mesh"]
+        )
+        assert subscribed["screws_tilt_adjust"] == ["error", "results"]
+        assert "is_active" in subscribed["manual_probe"]
+        assert subscribed["configfile"] == ["warnings"]
+
+    run_service(tmp_path, scenario)
+
+
 def test_no_boot_until_ready(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: fake.connections == 1)
