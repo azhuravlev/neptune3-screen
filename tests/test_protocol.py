@@ -1,4 +1,4 @@
-from neptune3_screen.protocol import FrameParser, Touch, encode
+from neptune3_screen.protocol import Console, FrameParser, Touch, encode
 
 PAUSE = bytes.fromhex("5aa506 83100a010001")
 
@@ -34,6 +34,29 @@ def test_write_ack_is_not_a_touch():
 
 def test_garbage_and_bad_length_dropped():
     data = b"\x01\x02\x5a\x00" + bytes.fromhex("5aa5 1b") + PAUSE
+    assert FrameParser().feed(data) == [Touch(0x100A, 1)]
+
+
+def console_frame(text: str) -> bytes:
+    data = bytes([0x42, 0x42, 0x01, len(text)]) + text.encode()
+    return bytes([0x5A, 0xA5, len(data)]) + data
+
+
+def test_long_console_line():
+    text = "BED_MESH_CALIBRATE PROFILE=default"
+    frame = console_frame(text)
+    assert len(frame) > 26
+    parser = FrameParser()
+    assert parser.feed(frame[:10]) == []
+    assert parser.feed(frame[10:] + PAUSE) == [
+        Console(0x4201, text),
+        Touch(0x100A, 1),
+    ]
+
+
+def test_long_touch_frame_dropped():
+    # Длина 27 допустима только консоли: нажатие с ней — мусор
+    data = bytes.fromhex("5aa5 1b 83") + PAUSE
     assert FrameParser().feed(data) == [Touch(0x100A, 1)]
 
 

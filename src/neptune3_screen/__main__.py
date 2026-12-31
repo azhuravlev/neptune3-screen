@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from .klippy import KlippyClient, KlippyError
-from .protocol import FrameParser, encode
+from .protocol import Console, FrameParser, encode
 from .screen import DEFAULT_PRESETS, GcodeDone, Screen
 
 log = logging.getLogger("neptune3_screen")
@@ -149,6 +149,7 @@ async def session(
         **screen_options,
     )
     screen.set_settings(await read_settings(client))
+    screen.set_macros((await client.request("objects/list"))["objects"])
     result = await client.request(
         "objects/subscribe",
         {
@@ -160,6 +161,9 @@ async def session(
     await client.request(
         "serial_bridge/subscribe",
         {"name": bridge, "response_template": {"method": "screen"}},
+    )
+    await client.request(
+        "gcode/subscribe_output", {"response_template": {"method": "gcode"}}
     )
     parser = FrameParser()
     spawn(sender())
@@ -174,8 +178,13 @@ async def session(
                     screen.show_shutdown(webhooks.get("state_message", ""))
                     break
             elif msg.get("method") == "screen":
-                for touch in parser.feed(base64.b64decode(params["data"])):
-                    screen.on_touch(touch)
+                for event in parser.feed(base64.b64decode(params["data"])):
+                    if isinstance(event, Console):
+                        screen.on_console(event)
+                    else:
+                        screen.on_touch(event)
+            elif msg.get("method") == "gcode":
+                screen.on_gcode_output(params["response"])
     finally:
         for task in list(tasks):
             task.cancel()

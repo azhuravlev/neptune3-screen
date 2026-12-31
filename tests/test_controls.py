@@ -612,6 +612,22 @@ def test_factory_reset_presets(tmp_path):
 # Неподдержанные нажатия и ошибки
 
 
+# Консоль (прошивка KlipperLCD)
+
+
+def test_console_back_while_printing():
+    # «Назад» на консоли — нажатие 0x4201 = 1, а не текст
+    h = Harness().boot("printing")
+    h.press((0x4201, 1))
+    assert h.sent == ["page printpause"]
+
+
+def test_console_back_idle():
+    h = Harness().boot()
+    h.press((0x4201, 1))
+    assert h.sent == ["page main"]
+
+
 def test_unknown_touch_logged(caplog):
     h = Harness().boot("printing")
     with caplog.at_level(logging.INFO):

@@ -13,7 +13,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .files import FILE_COUNT, list_gcodes, read_preview
-from .protocol import Touch
+from .protocol import Console, Touch
 
 log = logging.getLogger(__name__)
 
@@ -64,6 +64,7 @@ KEY_SELECT_FILE = 0x2199
 KEY_PRESET_NOZZLE = 0x2200
 KEY_PRESET_BED = 0x2201
 KEY_HARDWARE_TEST = 0x2202
+KEY_CONSOLE = 0x4201  # прошивка KlipperLCD: текст консоли и кнопка «назад»
 
 # Подстрока ошибки Klipper -> страница экрана; порядок важен
 SHUTDOWN_PAGES = (
@@ -150,6 +151,7 @@ class Screen:
         self.status: dict[str, dict] = {}
         self.booted = False
         self.files: list[str] = []
+        self.macros: list[str] = []
         self.selected: str | None = None
         self.last_printed: str | None = None
         self.unit = 10  # шаг температуры и скорости
@@ -302,6 +304,20 @@ class Screen:
             name = display_name(self.files[i]) if i < len(self.files) else ""
             self.send(f'file{i // 5 + 1}.t{i}.txt="{name}"')
 
+    def show_macros(self) -> None:
+        """Список макросов страницы macro, строки через CR LF."""
+        self.send('macro.cb0.path=""')
+        for i, name in enumerate(self.macros):
+            sep = "\r\n" if i else ""
+            self.send(f'macro.cb0.path+="{sep}{name}"')
+
+    def show_console(self, line: str) -> None:
+        """Новая строка консоли встаёт сверху, как у KlipperLCD."""
+        line = line.replace('"', "'").replace("\n", "\r\n")
+        self.send(f'console.buf.txt="{line}\r\n"')
+        self.send("console.buf.txt+=console.slt0.txt")
+        self.send("console.slt0.txt=console.buf.txt")
+
     def show_speed(self) -> None:
         self.send(f"adjustspeed.targetspeed.val={self.speed_value()}")
 
@@ -339,6 +355,7 @@ class Screen:
         self.send("page main")
         self.show_light()
         self.show_files()
+        self.show_macros()
         self.booted = True
         if self.print_state() in ACTIVE_PRINT:
             self.show_print_start()
@@ -571,6 +588,35 @@ class Screen:
         except OSError as e:
             log.warning("cannot write %s: %s", self.state_path, e)
 
+    # Консоль и макросы (прошивка KlipperLCD)
+
+    def set_macros(self, objects: list[str]) -> None:
+        """Имена из objects/list: `gcode_macro <имя>`, служебные `_…` скрыты."""
+        names = (o.split(" ", 1)[1] for o in objects if o.startswith("gcode_macro "))
+        self.macros = [n for n in names if not n.startswith("_")]
+
+    def on_console(self, event: Console) -> None:
+        if event.addr != KEY_CONSOLE:
+            log.info("unsupported console addr=0x%04X %r", event.addr, event.text)
+            return
+        self.show_console(f"> {event.text}")
+        self.gcode(event.text)
+
+    def on_console_back(self, value: int) -> bool:
+        if value != 1:
+            return False
+        active = self.print_state() in ACTIVE_PRINT
+        self.send("page printpause" if active else "page main")
+        return True
+
+    def on_gcode_output(self, response: str) -> None:
+        """Ответ Klipper из gcode/subscribe_output; ошибки тоже приходят сюда (`!! …`)."""
+        if not self.booted or ("B:" in response and "T0:" in response):
+            return
+        # Многострочный ответ помечает "// " каждую строку
+        response = response.replace("// ", "").replace("echo: ", "")
+        self.show_console(f"< {response}")
+
     # Нажатия
 
     def on_touch(self, touch: Touch) -> None:
@@ -613,6 +659,7 @@ class Screen:
             KEY_PRESET_NOZZLE: lambda v: self.on_preset_edit(0, v),
             KEY_PRESET_BED: lambda v: self.on_preset_edit(1, v),
             KEY_HARDWARE_TEST: lambda v: v == 0x0F,  # предложение теста, игнорируем
+            KEY_CONSOLE: self.on_console_back,
         }
 
     def on_main_page(self, value: int) -> bool:

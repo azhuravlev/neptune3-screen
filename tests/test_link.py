@@ -81,6 +81,68 @@ def test_shutdown_error_page_reaches_screen(tmp_path):
     run_service(tmp_path, scenario)
 
 
+def console_frame(text: str) -> bytes:
+    data = bytes([0x42, 0x42, 0x01, len(text)]) + text.encode()
+    return bytes([0x5A, 0xA5, len(data)]) + data
+
+
+def console_lines(fake) -> list[str]:
+    prefix = 'console.buf.txt="'
+    return [c[len(prefix) : -3] for c in fake.commands if c.startswith(prefix)]
+
+
+def test_console_command(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        fake.touch(console_frame("G28"))
+        await fake.wait_for(lambda: fake.gcodes == ["G28"])
+        fake.gcode_output("// homing done")
+        fake.gcode_output("B:60.0 /60.0 T0:25.0 /0.0")  # температура в консоль не идёт
+        fake.gcode_output('echo: "ok"')
+        await fake.wait_for(lambda: len(console_lines(fake)) == 3)
+        assert console_lines(fake) == ["> G28", "< homing done", "< 'ok'"]
+        assert fake.commands[-2:] == [
+            "console.buf.txt+=console.slt0.txt",
+            "console.slt0.txt=console.buf.txt",
+        ]
+
+    run_service(tmp_path, scenario)
+
+
+def test_console_error(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        fake.gcode_errors.add("FOO")
+        fake.touch(console_frame("FOO"))
+        await fake.wait_for(lambda: len(console_lines(fake)) == 2)
+        assert console_lines(fake) == ["> FOO", "< !! rejected"]
+        fake.touch(console_frame("M84"))  # сервис жив
+        await fake.wait_for(lambda: fake.gcodes[-1:] == ["M84"])
+
+    run_service(tmp_path, scenario)
+
+
+def test_macro_list(tmp_path):
+    async def scenario(fake):
+        fake.objects = [
+            "gcode_macro PRINT_START",
+            "extruder",
+            "gcode_macro LOAD_FILAMENT",
+            "gcode_macro _HELPER",
+        ]
+        await fake.wait_for(
+            lambda: 'macro.cb0.path+="\r\nLOAD_FILAMENT"' in fake.commands
+        )
+        start = fake.commands.index('macro.cb0.path=""')
+        assert fake.commands[start : start + 3] == [
+            'macro.cb0.path=""',
+            'macro.cb0.path+="PRINT_START"',
+            'macro.cb0.path+="\r\nLOAD_FILAMENT"',
+        ]
+
+    run_service(tmp_path, scenario)
+
+
 def test_screen_restart_touch(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)

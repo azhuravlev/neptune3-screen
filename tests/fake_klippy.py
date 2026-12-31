@@ -13,6 +13,7 @@ class FakeKlippy:
         self.commands: list[str] = []
         self.gcodes: list[str] = []
         self.gcode_errors: set[str] = set()
+        self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         self.connections = 0
         self.writers: list[asyncio.StreamWriter] = []
         self.changed = asyncio.Event()
@@ -38,6 +39,9 @@ class FakeKlippy:
         params = {"name": "screen", "data": base64.b64encode(data).decode()}
         self.notify({"method": "screen", "params": params})
 
+    def gcode_output(self, response: str) -> None:
+        self.notify({"method": "gcode", "params": {"response": response}})
+
     async def wait_for(self, predicate, timeout: float = 2.0) -> None:
         async def loop():
             while not predicate():
@@ -57,6 +61,8 @@ class FakeKlippy:
                 params = req.get("params", {})
                 if params.get("script") in self.gcode_errors:
                     self.gcodes.append(params["script"])
+                    # Klipper пишет ошибку и в вывод G-кода, и в ответ на запрос
+                    self.gcode_output("!! rejected")
                     error = {"error": "WebRequestError", "message": "rejected"}
                     reply = {"id": req["id"], "error": error}
                 else:
@@ -79,6 +85,8 @@ class FakeKlippy:
                 "heater_bed": {"max_temp": 110.0},
             }
             return {"eventtime": 0.0, "status": {"configfile": {"settings": settings}}}
+        if method == "objects/list":
+            return {"objects": self.objects}
         if method == "objects/subscribe":
             return {"eventtime": 0.0, "status": self.status}
         if method == "serial_bridge/send":
