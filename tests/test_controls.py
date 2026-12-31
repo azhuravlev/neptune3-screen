@@ -6,6 +6,7 @@ import os
 from fake_klippy import FakeKlippy
 from harness import Harness
 from neptune3_screen.__main__ import parse_args, run
+from test_thumbs import orca_text
 
 HOMED = {
     "toolhead": {
@@ -243,6 +244,7 @@ def test_no_filament_blocks_print(tmp_path):
     h.sent.clear()
     h.press((0x2198, 1))
     assert h.sent == ["page nofilament"] and h.gcodes == []
+    h.run_spawned()
 
 
 def test_preview_without_thumbnail(tmp_path):
@@ -251,23 +253,88 @@ def test_preview_without_thumbnail(tmp_path):
     h.press((0x1002, 1), (0x2199, 1), (0x2198, 1))
     h.sent.clear()
     h.run_spawned()
-    assert h.sent[-2:] == ["printpause.cp0.aph=0", "printpause.cp0.close()"]
+    assert h.sent[-2:] == ["printpause.cp0.close()", "printpause.cp0.aph=0"]
 
 
 def test_preview_with_thumbnail(tmp_path):
     make_gcodes(tmp_path, ("cube.gcode", ";simage:AAAA\n;;simage:BBBB\nG1\n"))
     h = Harness(tmp_path).boot()
-    h.press((0x1002, 1), (0x2199, 1), (0x2198, 1))
+    h.press((0x1002, 1), (0x2199, 1))
     h.sent.clear()
     h.run_spawned()
-    assert h.sent[4:] == [
-        'printpause.va0.txt="AAAA"',
-        "printpause.va1.txt+=printpause.va0.txt",
-        'printpause.va0.txt="BBBB"',
-        "printpause.va1.txt+=printpause.va0.txt",
+    assert h.sent == [
+        'printpause.va1.txt=""',
+        'printpause.va1.txt+="AAAABBBB"',
+        "askprint.cp0.close()",
+        "askprint.cp0.aph=127",
+        "askprint.cp0.write(printpause.va1.txt)",
+    ]
+    h.press((0x2198, 1))
+    h.sent.clear()
+    h.run_spawned()
+    assert h.sent == [  # va1 уже с этой миниатюрой, повторно не шлём
+        "printpause.cp0.close()",
         "printpause.cp0.aph=127",
         "printpause.cp0.write(printpause.va1.txt)",
     ]
+
+
+def test_preview_from_orca_png(tmp_path):
+    make_gcodes(tmp_path, ("cube.gcode", orca_text([300])))
+    h = Harness(tmp_path).boot()
+    h.press((0x1002, 1), (0x2199, 1), (0x2198, 1))
+    h.sent.clear()
+    h.run_spawned()
+    data = [c for c in h.sent if c.startswith("printpause.va1.txt+=")]
+    assert data and all(len(c) <= len('printpause.va1.txt+=""') + 512 for c in data)
+    assert h.sent[-1] == "printpause.cp0.write(printpause.va1.txt)"
+
+
+def list_harness(tmp_path, own=True):
+    make_gcodes(tmp_path, ("plain.gcode", "G1\n"), ("cube.gcode", orca_text([48, 300])))
+    h = Harness(tmp_path).boot()
+    if own:
+        h.press((0x4202, 1))
+    return h
+
+
+def test_list_thumbnails(tmp_path):
+    h = list_harness(tmp_path)
+    h.press((0x1002, 1))
+    h.sent.clear()
+    h.run_spawned()
+    assert h.sent[0] == 'file1.thv.txt=""'  # cube.gcode новее, он в первой строке
+    assert h.sent[-11:] == [
+        "file1.th0.close()",
+        "file1.th0.aph=127",
+        "file1.th0.write(file1.thv.txt)",
+    ] + [
+        c
+        for row in range(1, 5)
+        for c in (f"file1.th{row}.close()", f"file1.th{row}.aph=0")
+    ]
+
+
+def test_list_thumbnails_stock_firmware(tmp_path):
+    h = list_harness(tmp_path, own=False)
+    h.press((0x1002, 1))
+    assert h.spawned == []
+
+
+def test_list_thumbnails_follow_paging(tmp_path):
+    h = list_harness(tmp_path)
+    h.press((0x2198, 4))  # «вперёд» на file2
+    h.press((0x2198, 3))  # и сразу «назад» на file2 -> file1
+    h.run_spawned()
+    assert not any(c.startswith("file3.th") for c in h.sent)
+    assert "file1.th0.write(file1.thv.txt)" in h.sent
+
+
+def test_list_paging_forward(tmp_path):
+    h = list_harness(tmp_path)
+    h.press((0x2198, 4))  # «вперёд» на file2
+    h.run_spawned()
+    assert h.sent[-2:] == ["file3.th4.close()", "file3.th4.aph=0"]
 
 
 def test_print_again(tmp_path):

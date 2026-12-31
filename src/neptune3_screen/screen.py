@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .files import FILE_COUNT, list_gcodes, read_preview
 from .protocol import Console, Touch
+from .thumbs import thumbnail
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,11 @@ UNIT_STEPS = {5: 1, 6: 5, 7: 10}
 AXIS_STEPS = {1: 0.1, 2: 1.0, 3: 10.0}
 AXIS_FEED = {"X": 3000, "Y": 3000, "Z": 600}
 SPEED_LIMITS = {"feed": (10, 300), "flow": (100, 300), "fan": (0, 255)}
+THUMB_BACKGROUND = (24, 28, 37)  # плитка превью и строки списка файлов
+PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
+LIST_SIZE, LIST_COLORS = 52, 128
+TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
+ROWS = 5  # строк на странице списка
 
 KEY_MAIN_PAGE = 0x1002
 KEY_ADJUSTMENT = 0x1004
@@ -65,6 +71,7 @@ KEY_PRESET_NOZZLE = 0x2200
 KEY_PRESET_BED = 0x2201
 KEY_HARDWARE_TEST = 0x2202
 KEY_CONSOLE = 0x4201  # прошивка KlipperLCD: текст консоли и кнопка «назад»
+KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 
 # Подстрока ошибки Klipper -> страница экрана; порядок важен
 SHUTDOWN_PAGES = (
@@ -111,6 +118,20 @@ def mesh_index(x: int, y: int) -> int:
 
 def clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(value, hi))
+
+
+def png_colpic(path: Path, size: int, colors: int) -> str | None:
+    """ColPic из PNG-миниатюры Orca; кэш по mtime, считать в потоке."""
+    try:
+        mtime = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    return thumbnail(path, mtime, size, THUMB_BACKGROUND, colors)
+
+
+def list_page_of(value: int) -> int:
+    """Страница списка после листания 0x2198: на fileP «назад» = 2P-1, «вперёд» = 2P."""
+    return value // 2 + 1 if value % 2 == 0 else (value + 1) // 2 - 1
 
 
 class Screen:
@@ -163,6 +184,11 @@ class Screen:
         self.filament_length = 10
         self.filament_speed = 300  # мм/мин
         self.heat_wait = False
+        self.own_firmware = False
+        self.list_page = 0  # показанная страница списка файлов, 0 — список закрыт
+        self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
+        self.preview_ok = False
+        self.preview_lock = asyncio.Lock()
         self.load_state()
 
     def send(self, command: str) -> None:
@@ -347,6 +373,7 @@ class Screen:
 
     async def boot(self) -> None:
         self.booted = False
+        self.own_firmware = False  # своя прошивка ответит на page boot нажатием 0x4202
         self.send("page boot")
         self.send(f"main.va0.val={MODEL}")
         self.send(f'information.sversion.txt="{service_version()}"')
@@ -369,22 +396,61 @@ class Screen:
             self.refresh()
             await asyncio.sleep(self.refresh_interval)
 
-    async def preview(self, path: Path) -> None:
-        self.send("printpause.cp0.close()")
-        self.send("printpause.cp0.aph=0")
-        self.send('printpause.va0.txt=""')
-        self.send('printpause.va1.txt=""')
-        records = read_preview(path)
-        for record in records:
-            self.send(f'printpause.va0.txt="{record}"')
-            self.send("printpause.va1.txt+=printpause.va0.txt")
+    async def send_text(self, var: str, text: str) -> None:
+        """Длинная строка кусками с паузой: буфер UART экрана маленький."""
+        self.send(f'{var}=""')
+        for i in range(0, len(text), TEXT_CHUNK):
+            self.send(f'{var}+="{text[i : i + TEXT_CHUNK]}"')
             await asyncio.sleep(self.preview_delay)
-        if records:
-            self.send("printpause.cp0.aph=127")
-            self.send("printpause.cp0.write(printpause.va1.txt)")
+
+    def show_picture(self, cp: str, var: str, shown: bool) -> None:
+        """Нарисовать ColPic из var в буфере cp или спрятать буфер; без close() write рисует мусор."""
+        self.send(f"{cp}.close()")
+        if shown:
+            self.send(f"{cp}.aph=127")
+            self.send(f"{cp}.write({var})")
         else:
-            self.send("printpause.cp0.aph=0")
-            self.send("printpause.cp0.close()")
+            self.send(f"{cp}.aph=0")
+
+    async def load_preview(self, path: Path) -> bool:
+        """Миниатюра файла в глобальной printpause.va1: `;simage:` или PNG Orca. Повторно не шлёт."""
+        async with self.preview_lock:
+            if path != self.preview_path:
+                text = "".join(read_preview(path)) or await asyncio.to_thread(
+                    png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS
+                )
+                self.preview_path = None
+                await self.send_text("printpause.va1.txt", text or "")
+                self.preview_path, self.preview_ok = path, bool(text)
+            return self.preview_ok
+
+    async def preview(self, path: Path) -> None:
+        shown = await self.load_preview(path)
+        self.show_picture("printpause.cp0", "printpause.va1.txt", shown)
+
+    async def askprint_preview(self, path: Path) -> None:
+        shown = await self.load_preview(path)
+        self.show_picture("askprint.cp0", "printpause.va1.txt", shown)
+
+    def show_list_page(self, page: int) -> None:
+        self.list_page = page
+        if self.own_firmware:
+            self.spawn(self.list_thumbnails(page))
+
+    async def list_thumbnails(self, page: int) -> None:
+        """Миниатюры строк показанной страницы; бросает работу, если страницу сменили."""
+        var = f"file{page}.thv.txt"
+        for row in range(ROWS):
+            index = (page - 1) * ROWS + row
+            text = None
+            if index < len(self.files):
+                path = self.gcodes_dir / self.files[index]
+                text = await asyncio.to_thread(png_colpic, path, LIST_SIZE, LIST_COLORS)
+            if self.list_page != page:
+                return
+            if text:
+                await self.send_text(var, text)
+            self.show_picture(f"file{page}.th{row}", var, bool(text))
 
     # Действия Klipper. Статус обновляется сразу, не дожидаясь подписки,
     # чтобы следующие нажатия считались от нового значения.
@@ -663,7 +729,15 @@ class Screen:
             KEY_PRESET_BED: lambda v: self.on_preset_edit(1, v),
             KEY_HARDWARE_TEST: lambda v: v == 0x0F,  # предложение теста, игнорируем
             KEY_CONSOLE: self.on_console_back,
+            KEY_FIRMWARE: self.on_firmware,
         }
+
+    def on_firmware(self, value: int) -> bool:
+        if value != 1:
+            return False
+        self.own_firmware = True
+        log.info("screen firmware n3s, interface %d", value)
+        return True
 
     def on_main_page(self, value: int) -> bool:
         if value == 1 and self.print_state() in ACTIVE_PRINT:
@@ -675,6 +749,8 @@ class Screen:
         elif value == 1:
             self.show_files()
             self.send("page file1" if self.files else "page nosdcard")
+            if self.files:
+                self.show_list_page(1)
         elif value == 2:
             self.cancel()
         elif value == 6:
@@ -1019,10 +1095,12 @@ class Screen:
         if not 1 <= value <= len(self.files):
             return False
         self.selected = self.files[value - 1]
+        self.list_page = 0
         name = display_name(self.selected)
         self.send(f'askprint.t0.txt="{name}"')
         self.send(f'printpause.t0.txt="{name}"')
         self.send("page askprint")
+        self.spawn(self.askprint_preview(self.gcodes_dir / self.selected))
         return True
 
     def on_print_file(self, value: int) -> bool:
@@ -1035,7 +1113,10 @@ class Screen:
                 )
                 self.start_print(self.selected, index)
         elif value == 10:
+            self.list_page = 0
             self.send("page main")
-        elif not 2 <= value <= 9:  # 2–9: листание страниц списка, экран делает сам
+        elif 2 <= value <= 9:  # листание: страницу экран меняет сам
+            self.show_list_page(list_page_of(value))
+        else:
             return False
         return True
