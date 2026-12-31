@@ -13,7 +13,7 @@ from collections.abc import Callable, Coroutine
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from .files import FILE_COUNT, list_gcodes, read_preview
+from .files import read_preview
 from .protocol import Console, Touch
 from .thumbs import thumbnail
 
@@ -26,28 +26,16 @@ DEFAULT_PRESETS = ((200, 60), (240, 80), (220, 60), (200, 50), (140, 60))
 LEVEL_PRESET = 4
 DEFAULT_GCODES = Path("~/printer_data/gcodes").expanduser()
 NOZZLE, BED = "extruder", "heater_bed"
-MODEL = 1  # Neptune 3 Pro: сетка 6×6
-MESH_SIZE = 6
-MESH_DATA, MESH_PROBE = "leveldata_36", "leveling_36"
-LEVEL_INSET = 37.5
-Z_STEPS = {4: (0.01, 1), 5: (0.1, 2), 6: (1.0, 3)}
 UNIT_STEPS = {5: 1, 6: 5, 7: 10}
 AXIS_STEPS = {1: 0.1, 2: 1.0, 3: 10.0}
 AXIS_FEED = {"X": 3000, "Y": 3000, "Z": 600}
-SPEED_LIMITS = {"feed": (10, 300), "flow": (100, 300), "fan": (0, 255)}
-THUMB_BACKGROUND = (24, 28, 37)  # плитка превью и строки списка файлов
+THUMB_BACKGROUND = (24, 28, 37)  # плитка превью
 PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
-LIST_SIZE, LIST_COLORS = 52, 128
 TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
-ROWS = 5  # строк на странице списка
 
-KEY_MAIN_PAGE = 0x1002
-KEY_ADJUSTMENT = 0x1004
-KEY_PRINT_SPEED = 0x1006
 KEY_STOP_PRINT = 0x1008
 KEY_PAUSE_PRINT = 0x100A
 KEY_RESUME_PRINT = 0x100C
-KEY_Z_OFFSET = 0x1026
 KEY_TEMP_SCREEN = 0x1030
 KEY_COOL_SCREEN = 0x1032
 KEY_HOTEND_TEMP = 0x1034
@@ -59,16 +47,9 @@ KEY_AXIS_PAGE = 0x1046
 KEY_X_MOVE = 0x1048
 KEY_Y_MOVE = 0x104A
 KEY_Z_MOVE = 0x104C
-KEY_FILAMENT_LENGTH = 0x1054
-KEY_FILAMENT_LOAD = 0x1056
-KEY_FILAMENT_SPEED = 0x1058
 KEY_FILAMENT_CHECK = 0x105E
-KEY_POWER_CONTINUE = 0x105F
 KEY_STORE_MEMORY = 0x1098
-KEY_CHANGE_PAGE = 0x110E
-KEY_FILE_BACK = 0x2183  # «назад» из списка файлов, page main экран делает сам
 KEY_PRINT_FILE = 0x2198
-KEY_SELECT_FILE = 0x2199
 KEY_PRESET_NOZZLE = 0x2200
 KEY_PRESET_BED = 0x2201
 KEY_HARDWARE_TEST = 0x2202
@@ -116,12 +97,6 @@ def swap_bytes(value: int) -> int:
     return int.from_bytes(value.to_bytes(2, "little"), "big")
 
 
-def mesh_index(x: int, y: int) -> int:
-    """Номер точки в порядке зондирования, так экран нумерует поля сетки."""
-    ascending = (MESH_SIZE & 1) ^ (y & 1)
-    return y * MESH_SIZE + (x if ascending else MESH_SIZE - 1 - x)
-
-
 def clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(value, hi))
 
@@ -133,11 +108,6 @@ def png_colpic(path: Path, size: int, colors: int) -> str | None:
     except OSError:
         return None
     return thumbnail(path, mtime, size, THUMB_BACKGROUND, colors)
-
-
-def list_page_of(value: int) -> int:
-    """Страница списка после листания 0x2198: на fileP «назад» = 2P-1, «вперёд» = 2P."""
-    return value // 2 + 1 if value % 2 == 0 else (value + 1) // 2 - 1
 
 
 class Screen:
@@ -172,26 +142,14 @@ class Screen:
         self.sensor = f"filament_switch_sensor {filament_sensor}"
         self.sensor_name = filament_sensor
         self.max_temp = {NOZZLE: float("inf"), BED: float("inf")}
-        self.settings: dict[str, dict] = {}
-        self.rotation_distance = 0.0
-        self.limit_select: str | None = None
         self.status: dict[str, dict] = {}
         self.booted = False
-        self.files: list[str] = []
         self.macros: list[str] = []
         self.selected: str | None = None
-        self.last_printed: str | None = None
-        self.unit = 10  # шаг температуры и скорости
-        self.temp_heater = NOZZLE
-        self.speed_select = "feed"
+        self.unit = 10  # шаг температуры
         self.preset_select = 0
-        self.z_step = 0.1
         self.axis_step = 1.0
-        self.filament_length = 10
-        self.filament_speed = 300  # мм/мин
-        self.heat_wait = False
         self.own_firmware = False
-        self.list_page = 0  # показанная страница списка файлов, 0 — список закрыт
         self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
         self.preview_ok = False
         self.preview_lock = asyncio.Lock()
@@ -213,21 +171,11 @@ class Screen:
     def progress(self) -> int:
         return int(self.get("virtual_sdcard", "progress") * 100)
 
-    def z_offset(self) -> float:
-        return self.get("gcode_move", "homing_origin", [0.0, 0.0, 0.0])[2]
-
     def target(self, heater: str) -> int:
         return int(self.get(heater, "target"))
 
     def temperature(self, heater: str) -> int:
         return int(self.get(heater, "temperature"))
-
-    def fan_on(self) -> bool:
-        return self.get("fan", "speed") > 0
-
-    def light_on(self) -> bool:
-        data = self.get(self.light, "color_data", [])
-        return any(v > 0 for color in data for v in color)
 
     def sensor_enabled(self) -> bool:
         return bool(self.get(self.sensor, "enabled", False))
@@ -237,14 +185,8 @@ class Screen:
             return True
         return bool(self.get(self.sensor, "filament_detected", True))
 
-    def homed(self, axes: str = "xyz") -> bool:
-        homed = self.get("toolhead", "homed_axes", "")
-        return all(a in homed for a in axes)
-
     def update_status(self, status: dict[str, dict]) -> None:
         old_state = self.print_state()
-        old_mesh = self.get("bed_mesh", "probed_matrix", None)
-        old_light = self.light_on()
         for name, fields in status.items():
             self.status.setdefault(name, {}).update(fields)
         if not self.booted:
@@ -252,10 +194,6 @@ class Screen:
         state = self.print_state()
         if state != old_state:
             self.on_print_state(old_state, state)
-        if self.get("bed_mesh", "probed_matrix", None) != old_mesh:
-            self.show_mesh()
-        if self.light_on() != old_light:
-            self.show_light()
 
     def on_print_state(self, old: str, new: str) -> None:
         if new == "printing" and old != "paused":
@@ -286,12 +224,6 @@ class Screen:
         self.send("dim=multiset.h0.val")
         self.send("page printpause")
 
-    def show_main_temps(self) -> None:
-        for obj, field in ((NOZZLE, "nozzletemp"), (BED, "bedtemp")):
-            self.send(
-                f'main.{field}.txt="{self.temperature(obj)} / {self.target(obj)}"'
-            )
-
     def show_pretemps(self, nozzle: bool = True, bed: bool = True) -> None:
         for obj, field, shown in (
             (NOZZLE, "nozzletemp", nozzle),
@@ -317,26 +249,6 @@ class Screen:
         self.send(f"printpause.printprocess.val={self.progress()}")
         self.send(f'printpause.printvalue.txt="{self.progress()}"')
 
-    def show_z_offset(self, page: str) -> None:
-        self.send(f"{page}.z_offset.val={round(self.z_offset() * 100)}")
-
-    def show_mesh(self) -> None:
-        matrix = self.get("bed_mesh", "probed_matrix", [])
-        if len(matrix) != MESH_SIZE or any(len(row) != MESH_SIZE for row in matrix):
-            return
-        for y, row in enumerate(matrix):
-            for x, z in enumerate(row):
-                self.send(f"{MESH_DATA}.x{mesh_index(x, y)}.val={round(z * 100)}")
-
-    def show_light(self) -> None:
-        self.send(f"status_led2={int(self.light_on())}")
-
-    def show_files(self) -> None:
-        self.files = list_gcodes(self.gcodes_dir)
-        for i in range(FILE_COUNT):
-            name = display_name(self.files[i]) if i < len(self.files) else ""
-            self.send(f'file{i // 5 + 1}.t{i}.txt="{name}"')
-
     def show_macros(self) -> None:
         """Список макросов страницы macro, строки через CR LF."""
         self.send('macro.cb0.path=""')
@@ -351,29 +263,16 @@ class Screen:
         self.send("console.buf.txt+=console.slt0.txt")
         self.send("console.slt0.txt=console.buf.txt")
 
-    def show_speed(self) -> None:
-        self.send(f"adjustspeed.targetspeed.val={self.speed_value()}")
-
     def show_preset(self) -> None:
         nozzle, bed = self.presets[self.preset_select]
         self.send(f"tempsetvalue.nozzletemp.val={nozzle}")
         self.send(f"tempsetvalue.bedtemp.val={bed}")
 
-    def show_filament_settings(self) -> None:
-        self.send(f'prefilament.filamentlength.txt="{self.filament_length}"')
-        self.send(f'prefilament.filamentspeed.txt="{self.filament_speed}"')
-
     def refresh(self) -> None:
         if self.sensor in self.status:
             self.send(f"set.va1.val={int(self.sensor_enabled())}")
-        self.send(f"set.va0.val={int(self.fan_on())}")
         # своя прошивка не гасит экран, пока printing=1; стоковая отбросит команду
         self.send(f"printing={int(self.print_state() in ACTIVE_PRINT)}")
-        self.show_main_temps()
-        if self.heat_wait and self.temperature(NOZZLE) >= self.target(NOZZLE) - 5:
-            self.heat_wait = False
-            paused = self.print_state() == "paused"
-            self.send("page adjusttemp" if paused else "page prefilament")
         if self.print_state() in ACTIVE_PRINT:
             self.show_print_data()
 
@@ -381,10 +280,7 @@ class Screen:
         self.booted = False
         self.own_firmware = False  # своя прошивка ответит на page boot нажатием 0x4202
         self.send("page boot")
-        self.send(f"main.va0.val={MODEL}")
         self.send(f'information.sversion.txt="{service_version()}"')
-        self.show_mesh()
-        self.show_z_offset("leveldata")
         for percent in range(101):
             if percent == 50 and not self.own_firmware:
                 # сразу после сброса MCU ответ на первый page boot теряется; экран и так на boot
@@ -392,8 +288,6 @@ class Screen:
             self.send(f"boot.j0.val={percent}")
             await asyncio.sleep(self.boot_step_delay)
         self.send("page main")
-        self.show_light()
-        self.show_files()
         self.show_macros()
         self.booted = True
         if self.print_state() in ACTIVE_PRINT:
@@ -441,26 +335,6 @@ class Screen:
         shown = await self.load_preview(path)
         self.show_picture("askprint.cp0", "printpause.va1.txt", shown)
 
-    def show_list_page(self, page: int) -> None:
-        self.list_page = page
-        if self.own_firmware:
-            self.spawn(self.list_thumbnails(page))
-
-    async def list_thumbnails(self, page: int) -> None:
-        """Миниатюры строк показанной страницы; бросает работу, если страницу сменили."""
-        var = f"file{page}.thv.txt"
-        for row in range(ROWS):
-            index = (page - 1) * ROWS + row
-            text = None
-            if index < len(self.files):
-                path = self.gcodes_dir / self.files[index]
-                text = await asyncio.to_thread(png_colpic, path, LIST_SIZE, LIST_COLORS)
-            if self.list_page != page:
-                return
-            if text:
-                await self.send_text(var, text)
-            self.show_picture(f"file{page}.th{row}", var, bool(text))
-
     # Действия Klipper. Статус обновляется сразу, не дожидаясь подписки,
     # чтобы следующие нажатия считались от нового значения.
 
@@ -486,47 +360,6 @@ class Screen:
         self.gcode(f"M106 S{value}" if value else "M107")
         self.status.setdefault("fan", {})["speed"] = value / 255
 
-    def toggle_fan(self) -> None:
-        self.set_fan(0 if self.fan_on() else 255)
-
-    def toggle_light(self) -> None:
-        on = not self.light_on()
-        level = int(on)
-        self.gcode(
-            f"SET_LED LED={self.light_name} RED={level} GREEN={level} "
-            # SYNC=0: не ждать очереди движений, иначе свет переключается с задержкой
-            f"BLUE={level} WHITE={level} SYNC=0"
-        )
-        self.status.setdefault(self.light, {})["color_data"] = [[level] * 4]
-        self.show_light()
-
-    def speed_value(self) -> int:
-        if self.speed_select == "flow":
-            return round(self.get("gcode_move", "extrude_factor", 1.0) * 100)
-        if self.speed_select == "fan":
-            return round(self.get("fan", "speed") * 255)
-        return round(self.get("gcode_move", "speed_factor", 1.0) * 100)
-
-    def set_speed(self, select: str, value: int) -> None:
-        self.speed_select = select
-        value = int(clamp(value, *SPEED_LIMITS[select]))
-        if select == "fan":
-            self.set_fan(value)
-        else:
-            self.gcode(f"M220 S{value}" if select == "feed" else f"M221 S{value}")
-            field = "speed_factor" if select == "feed" else "extrude_factor"
-            self.status.setdefault("gcode_move", {})[field] = value / 100
-
-    def set_z_offset(self, z: float) -> None:
-        z = round(z, 3)
-        move = " MOVE=1" if self.homed("z") else ""
-        self.gcode(f"SET_GCODE_OFFSET Z={z:g}{move}")
-        origin = list(self.get("gcode_move", "homing_origin", [0.0, 0.0, 0.0]))
-        origin[2] = z
-        self.status.setdefault("gcode_move", {})["homing_origin"] = origin
-        self.show_z_offset("leveldata")
-        self.show_z_offset("adjustzoffset")
-
     def move_axis(self, index: int, positive: bool) -> None:
         axis = "XYZ"[index]
         position = list(self.get("toolhead", "position", [0.0, 0.0, 0.0, 0.0]))
@@ -540,33 +373,14 @@ class Screen:
         position[index] += delta
         self.status.setdefault("toolhead", {})["position"] = position
 
-    def extrude(self, distance: float) -> None:
-        self.gcode(f"M83\nG1 E{distance:g} F{self.filament_speed}")
-
-    def home_z(self) -> str:
-        return "G28 Z" if self.homed() else "G28"
-
-    def show_level_pages(self) -> None:
-        self.send(f"page {MESH_DATA}")
-        self.send(f"{MESH_PROBE}.tm0.en=0")
-        self.send("leveling.tm0.en=0")
-
-    def calibrate_done(self) -> None:
-        self.show_level_pages()
-        self.send("page warn_zoffset")
-
-    def start_print(self, filename: str, index: int | None = None) -> None:
+    def start_print(self, filename: str) -> None:
         if not self.filament_present():
             self.send("page nofilament")
             return
-        if index is not None:
-            self.send(f"file{index // 5 + 1}.t{index}.pco=65504")
-        self.last_printed = filename
         name = display_name(filename)
         self.send(f'printpause.t0.txt="{name}"')
         self.send('printpause.printvalue.txt="0"')
         self.send("printpause.printprocess.val=0")
-        self.show_z_offset("leveldata")
         self.send("page printpause")
         self.send("restFlag2=0")
         self.gcode("M220 S100")
@@ -577,73 +391,9 @@ class Screen:
         self.send("page wait")
         self.gcode("CANCEL_PRINT")
 
-    # Advanced settings: лимиты и шаги экструдера. Живут до перезапуска Klipper.
-
     def set_settings(self, settings: dict[str, dict]) -> None:
-        """Настройки из configfile.settings: max_temp, лимиты Z/E, шаги экструдера."""
-        self.settings = settings
+        """Пределы нагревателей из configfile.settings."""
         self.max_temp = {h: float(settings[h]["max_temp"]) for h in (NOZZLE, BED)}
-        self.rotation_distance = float(settings[NOZZLE].get("rotation_distance", 0.0))
-
-    def setting(self, section: str, option: str) -> float:
-        return float(self.settings.get(section, {}).get(option, 0.0))
-
-    def steps_per_mm(self) -> float:
-        if not self.rotation_distance:
-            return 0.0
-        full_steps = self.setting(NOZZLE, "full_steps_per_rotation") or 200
-        return full_steps * self.setting(NOZZLE, "microsteps") / self.rotation_distance
-
-    def limit_values(self) -> list[int]:
-        """X, Y, Z, E для выбранного лимита. X и Y в Klipper — один общий лимит."""
-        if self.limit_select == "feed":
-            xy = self.get("toolhead", "max_velocity")
-            z = self.setting("printer", "max_z_velocity")
-            e = self.setting(NOZZLE, "max_extrude_only_velocity")
-        else:
-            xy = self.get("toolhead", "max_accel")
-            z = self.setting("printer", "max_z_accel")
-            e = self.setting(NOZZLE, "max_extrude_only_accel")
-        return [round(xy), round(xy), round(z), round(e)]
-
-    def show_limits(self) -> None:
-        for axis, value in zip(
-            ("xaxis", "yaxis", "zaxis", "eaxis"), self.limit_values()
-        ):
-            self.send(f"speedsetvalue.{axis}.val={value}")
-
-    def adjust_limit(self, value: int) -> bool:
-        """17–20 уменьшают, 21–24 увеличивают лимит X, Y, Z, E; меняются только X/Y."""
-        axis = (value - 17) % 4
-        if axis >= 2:
-            return False
-        sign = 1 if value >= 21 else -1
-        if self.limit_select == "feed":
-            velocity = clamp(
-                self.get("toolhead", "max_velocity") + sign * self.unit, 10, 1000
-            )
-            self.gcode(f"SET_VELOCITY_LIMIT VELOCITY={velocity:g}")
-            self.status.setdefault("toolhead", {})["max_velocity"] = velocity
-        else:
-            accel = clamp(
-                self.get("toolhead", "max_accel") + sign * self.unit * 10, 100, 20000
-            )
-            self.gcode(f"SET_VELOCITY_LIMIT ACCEL={accel:g}")
-            self.status.setdefault("toolhead", {})["max_accel"] = accel
-        return True
-
-    def show_steps(self) -> None:
-        self.send(f"motorsetvalue.motorvalue.val={round(self.steps_per_mm())}")
-
-    def adjust_steps(self, delta: int) -> None:
-        steps = max(self.steps_per_mm() + delta, 1)
-        full_steps = self.setting(NOZZLE, "full_steps_per_rotation") or 200
-        self.rotation_distance = full_steps * self.setting(NOZZLE, "microsteps") / steps
-        self.gcode(
-            "SET_EXTRUDER_ROTATION_DISTANCE EXTRUDER=extruder "
-            f"DISTANCE={self.rotation_distance:.4f}"
-        )
-        self.show_steps()
 
     # Пресеты
 
@@ -705,15 +455,9 @@ class Screen:
 
     def handlers(self) -> dict[int, Callable[[int], bool | None]]:
         return {
-            KEY_MAIN_PAGE: self.on_main_page,
-            KEY_ADJUSTMENT: self.on_adjustment,
-            KEY_PRINT_SPEED: lambda v: self.set_speed("feed", v),
             KEY_STOP_PRINT: self.on_stop,
             KEY_PAUSE_PRINT: self.on_pause,
             KEY_RESUME_PRINT: self.on_resume,
-            KEY_Z_OFFSET: lambda v: self.set_z_offset(
-                int.from_bytes(v.to_bytes(2, "big"), signed=True) / 100
-            ),
             KEY_TEMP_SCREEN: self.on_temp_screen,
             KEY_COOL_SCREEN: self.on_cool_screen,
             KEY_HOTEND_TEMP: lambda v: self.on_typed_temp(NOZZLE, v),
@@ -725,86 +469,21 @@ class Screen:
             KEY_X_MOVE: lambda v: self.move_axis(0, v == 1),
             KEY_Y_MOVE: lambda v: self.move_axis(1, v == 1),
             KEY_Z_MOVE: lambda v: self.move_axis(2, v == 1),
-            KEY_FILAMENT_LENGTH: self.on_filament_length,
-            KEY_FILAMENT_LOAD: self.on_filament_load,
-            KEY_FILAMENT_SPEED: self.on_filament_speed,
             KEY_FILAMENT_CHECK: self.on_filament_check,
-            KEY_POWER_CONTINUE: self.on_power_continue,
             KEY_STORE_MEMORY: self.on_store_memory,
-            KEY_CHANGE_PAGE: lambda v: self.show_z_offset("leveldata"),
             KEY_PRINT_FILE: self.on_print_file,
-            KEY_SELECT_FILE: self.on_select_file,
             KEY_PRESET_NOZZLE: lambda v: self.on_preset_edit(0, v),
             KEY_PRESET_BED: lambda v: self.on_preset_edit(1, v),
             KEY_HARDWARE_TEST: lambda v: v == 0x0F,  # предложение теста, игнорируем
             KEY_CONSOLE: self.on_console_back,
             KEY_FIRMWARE: self.on_firmware,
-            KEY_FILE_BACK: self.on_file_back,
         }
-
-    def on_file_back(self, value: int) -> bool:
-        if value != 10:
-            return False
-        self.list_page = 0  # миниатюры закрытого списка больше не шлём
-        return True
 
     def on_firmware(self, value: int) -> bool:
         if value != 1:
             return False
         self.own_firmware = True
         log.info("screen firmware n3s, interface %d", value)
-        return True
-
-    def on_main_page(self, value: int) -> bool:
-        if value == 1 and self.print_state() in ACTIVE_PRINT:
-            # Стоковый интерфейс не ведёт с главной обратно на страницу печати
-            name = display_name(self.get("print_stats", "filename", ""))
-            self.send(f'printpause.t0.txt="{name}"')
-            self.show_print_data()
-            self.send("page printpause")
-        elif value == 1:
-            self.show_files()
-            self.send("page file1" if self.files else "page nosdcard")
-            if self.files:
-                self.show_list_page(1)
-        elif value == 2:
-            self.cancel()
-        elif value == 6:
-            self.show_files()
-        else:
-            return False
-        return True
-
-    def on_adjustment(self, value: int) -> bool:
-        if value == 1:
-            self.temp_heater, self.unit = NOZZLE, 10
-            self.send(f"adjusttemp.targettemp.val={self.target(NOZZLE)}")
-            self.send("adjusttemp.va0.val=1")
-            self.send("adjusttemp.va1.val=3")
-        elif value == 2:
-            self.send("page printpause")
-        elif value == 3:
-            self.toggle_fan()
-        elif value == 4:
-            self.toggle_light()
-        elif value == 5:
-            self.unit = 10
-            self.send("page adjusttemp")
-        elif value == 6:
-            self.unit, self.speed_select = 10, "feed"
-            self.show_speed()
-            self.send("page adjustspeed")
-        elif value == 7:
-            self.z_step = 0.1
-            self.send("adjustzoffset.zoffset_value.val=2")
-            self.show_z_offset("adjustzoffset")
-            self.send("page adjustzoffset")
-        elif value in (8, 9, 10):
-            select = {8: "feed", 9: "flow", 10: "fan"}[value]
-            self.set_speed(select, 255 if select == "fan" else 100)
-            self.show_speed()
-        else:
-            return False
         return True
 
     def on_stop(self, value: int) -> bool:
@@ -828,52 +507,20 @@ class Screen:
         return True
 
     def on_resume(self, value: int) -> bool:
-        state = self.print_state()
-        if value in (1, 2):
-            if value == 2 and not self.filament_present():
-                return True
-            if state == "paused":
-                self.send("page wait")
-                self.gcode("RESUME")
-                self.send("page printpause")
-        elif value == 3:
-            if state in ACTIVE_PRINT:
-                self.send("page filamentresume")
-            elif last := self.get("print_stats", "filename", "") or self.last_printed:
-                self.start_print(last)
-        elif value == 4:
-            self.show_files()
-        else:
+        if value not in (1, 2):
             return False
+        if value == 2 and not self.filament_present():
+            return True
+        if self.print_state() == "paused":
+            self.send("page wait")
+            self.gcode("RESUME")
+            self.send("page printpause")
         return True
 
     def on_temp_screen(self, value: int) -> bool:
-        if value in (1, 3):
-            self.temp_heater = NOZZLE if value == 1 else BED
-            self.send(f"adjusttemp.targettemp.val={self.target(self.temp_heater)}")
-        elif value in UNIT_STEPS:
+        if value in UNIT_STEPS:
             self.unit = UNIT_STEPS[value]
             self.axis_step = AXIS_STEPS[value - 4]
-        elif value in (8, 9):
-            delta = self.unit if value == 8 else -self.unit
-            self.set_target(self.temp_heater, self.target(self.temp_heater) + delta)
-            self.send(f"adjusttemp.targettemp.val={self.target(self.temp_heater)}")
-        elif value in (10, 11, 12):
-            self.speed_select = {10: "feed", 11: "flow", 12: "fan"}[value]
-            self.show_speed()
-        elif value in (13, 14):
-            delta = self.unit if value == 13 else -self.unit
-            self.set_speed(self.speed_select, self.speed_value() + delta)
-            self.show_speed()
-        elif value in (15, 16):
-            self.limit_select, self.unit = ("feed" if value == 15 else "accel"), 10
-            self.show_limits()
-        elif 17 <= value <= 24:
-            if self.limit_select is None:
-                return False
-            changed = self.adjust_limit(value)
-            self.show_limits()
-            return changed
         elif value == 0xF1:
             self.gcode("TURN_OFF_HEATERS")
             self.set_fan(255)
@@ -920,19 +567,10 @@ class Screen:
         return True
 
     def on_settings(self, value: int) -> bool:
-        if value == 1:
-            self.send("page autohome")
-            self.send(f"leveling.va1.val={MODEL}")
-            self.gcode("G28\nG1 Z0 F200", self.show_level_pages)
-        elif value == 3:
+        if value == 3:
             self.axis_step = 1.0
             self.send("page premove")
             self.send("premove.unit_move.val=2")
-        elif value == 6:
-            self.gcode("M84")
-        elif value == 7:
-            self.toggle_fan()
-            self.send(f"set.va0.val={int(self.fan_on())}")
         elif value == 8:
             if self.sensor not in self.status:
                 return False
@@ -944,89 +582,29 @@ class Screen:
             self.send(f"set.va1.val={int(enable)}")
         elif value == 9:
             self.send("page pretemp")
-        elif value == 10:
-            self.send("page prefilament")
-            self.show_filament_settings()
         elif value == 11:
             self.send("page set")
-        elif value == 12:
-            self.send("page warn_rdlevel")
-        elif value == 13:
-            # Advanced settings; восстановления после сбоя питания в Klipper нет
-            self.send("multiset.plrbutton.val=0")
-            self.send("page multiset")
         else:
             return False
         return True
 
     def on_settings_back(self, value: int) -> bool:
-        if value == 1:
-            # «назад» из калибровки: смещение действует до перезапуска, сохраняет только кнопка Save
-            if self.homed("z"):
-                self.gcode("G1 Z15 F1000")
-        elif value == 7:
-            # Save на своей прошивке; SAVE_CONFIG перезапускает Klipper, во время печати нельзя
-            if self.print_state() in ACTIVE_PRINT:
-                log.warning("SAVE_CONFIG refused while printing")
-            else:
-                self.gcode("Z_OFFSET_APPLY_PROBE\nSAVE_CONFIG")
-        elif value == 2:
-            self.gcode("BED_MESH_PROFILE LOAD=default")
-        elif value in (4, 5, 6):
-            if value == 6:
-                self.preset_select = 0
-            self.save_state()
-        else:
+        if value not in (4, 5, 6):
             return False
+        if value == 6:
+            self.preset_select = 0
+        self.save_state()
         return True
 
     def on_bed_level(self, value: int) -> bool:
-        if value == 1:
-            self.gcode(f"{self.home_z()}\nG1 Z0 F200", self.show_level_pages)
-        elif value in (2, 3):
-            delta = self.z_step if value == 2 else -self.z_step
-            self.set_z_offset(self.z_offset() + delta)
-        elif value in Z_STEPS:
-            self.z_step, shown = Z_STEPS[value]
-            self.send(f"adjustzoffset.zoffset_value.val={shown}")
-        elif value == 8:
-            self.toggle_light()
-        elif value == 9:
-            nozzle, bed = self.presets[LEVEL_PRESET]
-            self.gcode(
-                f"M140 S{bed}\nM104 S{nozzle}\nG28\nM190 S{bed}\nM109 S{nozzle}\n"
-                "BED_MESH_CALIBRATE",
-                self.calibrate_done,
-            )
-        elif value == 10:
-            self.show_print_data()
-        elif value == 11:
-            self.show_main_temps()
+        if value == 11:
+            self.show_pretemps()
         elif value == 12:
+            # boot 20 с не слышит хост и шлёт сердцебиение: остановить ожидание, догрузить
             if self.booted:
                 self.send("tm0.en=0")
                 self.send("va0.val=0")
                 self.send("tm1.en=1")
-                self.send(f"main.va0.val={MODEL}")
-        elif value == 13:
-            self.gcode(f"{self.home_z()}\nG1 Z0 F200")
-        elif 14 <= value <= 19:
-            # Левый край спереди назад, затем правый сзади вперёд
-            p = value - 14
-            max_x, max_y = self.get("toolhead", "axis_maximum", [0.0] * 4)[:2]
-            x = LEVEL_INSET if p < 3 else max_x - LEVEL_INSET
-            ys = (LEVEL_INSET, max_y / 2, max_y - LEVEL_INSET)
-            y = ys[p if p < 3 else 5 - p]
-            self.gcode(f"G1 Z3 F600\nG1 X{x:g} Y{y:g} F8000\nG1 Z0 F200")
-        elif value == 20:
-            self.gcode("BED_MESH_CLEAR")
-        elif value == 21:
-            self.gcode("BED_MESH_PROFILE SAVE=default\nSAVE_CONFIG")
-        elif value == 22:
-            self.send(f"main.va0.val={MODEL}")
-            name = display_name(self.get("print_stats", "filename", ""))
-            self.send(f'printpause.t0.txt="{name}"')
-            self.show_progress()
         else:
             return False
         return True
@@ -1043,68 +621,12 @@ class Screen:
             return False
         return True
 
-    def on_filament_length(self, value: int) -> None:
-        self.filament_length = swap_bytes(value)
-        self.send(f'prefilament.filamentlength.txt="{self.filament_length}"')
-
-    def on_filament_speed(self, value: int) -> None:
-        self.filament_speed = swap_bytes(value)
-        self.send(f'prefilament.filamentspeed.txt="{self.filament_speed}"')
-
-    def on_filament_load(self, value: int) -> bool:
-        if value in (1, 2):
-            if self.print_state() == "printing":
-                self.send("page warn1_filament")
-            elif not self.get(NOZZLE, "can_extrude", False):
-                self.send("page warn2_filament")
-            else:
-                self.extrude(
-                    -self.filament_length if value == 1 else self.filament_length
-                )
-        elif value in (14, 15):
-            self.extrude(-self.filament_length if value == 14 else self.filament_length)
-        elif value == 5:
-            self.set_target(NOZZLE, self.presets[0][0])
-            self.send("page heatfilament")
-            self.heat_wait = True
-        elif value == 6:
-            self.filament_length = 10
-            self.send("page prefilament")
-            self.heat_wait = True
-        elif value == 8:
-            self.filament_length = 10
-        elif value == 9:
-            self.send("page wait")
-            self.gcode("PAUSE")
-        elif value == 10:
-            self.send("page main")
-        elif value == 11:
-            self.unit = 10
-            self.show_steps()
-        elif value in (12, 13):
-            self.adjust_steps(self.unit if value == 12 else -self.unit)
-        elif value == 0xF1:
-            self.set_target(NOZZLE, 0)
-            self.filament_length = 10
-        else:
-            return False
-        return True
-
     def on_filament_check(self, value: int) -> bool:
         if value == 1:
             if not self.filament_present():
                 self.send("page nofilament")
-        elif value == 2:
-            self.filament_length = 10
-        else:
+        elif value != 2:
             return False
-        return True
-
-    def on_power_continue(self, value: int) -> bool:
-        """Восстановление после сбоя питания: в Klipper его нет, индикатор держим выкл."""
-        if value != 3:
-            return False
-        self.send("multiset.plrbutton.val=0")
         return True
 
     def on_store_memory(self, value: int) -> bool:
@@ -1112,35 +634,11 @@ class Screen:
             return False
         self.presets = [list(p) for p in self.default_presets]
         self.save_state()
-        self.send(f"main.va0.val={MODEL}")
-        return True
-
-    def on_select_file(self, value: int) -> bool:
-        if not 1 <= value <= len(self.files):
-            return False
-        self.selected = self.files[value - 1]
-        self.list_page = 0
-        name = display_name(self.selected)
-        self.send(f'askprint.t0.txt="{name}"')
-        self.send(f'printpause.t0.txt="{name}"')
-        self.send("page askprint")
-        self.spawn(self.askprint_preview(self.gcodes_dir / self.selected))
         return True
 
     def on_print_file(self, value: int) -> bool:
-        if value == 1:
-            if self.selected:
-                index = (
-                    self.files.index(self.selected)
-                    if self.selected in self.files
-                    else None
-                )
-                self.start_print(self.selected, index)
-        elif value == 10:
-            self.list_page = 0
-            self.send("page main")
-        elif 2 <= value <= 9:  # листание: страницу экран меняет сам
-            self.show_list_page(list_page_of(value))
-        else:
+        if value != 1:
             return False
+        if self.selected:
+            self.start_print(self.selected)
         return True

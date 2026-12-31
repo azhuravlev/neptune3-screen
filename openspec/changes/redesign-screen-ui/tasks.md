@@ -15,7 +15,7 @@
 - [ ] 2.3 Конфиг `neptune3-screen.conf` (`configparser`): избранные макросы, Moonraker, позиции, пороги винтов, ошибки; проверка: тесты «Нет файла», «Ошибка в файле»
 - [ ] 2.4 Клиент Moonraker на `urllib` в потоке: files list/metadata, history, system_info, server/info, machine/reboot, таймауты и «unavailable»; проверка: тесты на фейковом HTTP-сервере из stdlib
 - [ ] 2.5 Подписки Klipper: `print_stats.info`, `display_status`, `exclude_object`, `bed_mesh` целиком, `screws_tilt_adjust`, `manual_probe`, `configfile.warnings`; проверка: тест подписки на фейковом Klipper
-- [ ] 2.6 Удалить обработчики и тесты страниц, уходящих по REMOVED-требованиям (`file1…5`, `adjusttemp`, `adjustspeed`, `adjustzoffset`, калибровка Elegoo, Advanced, старые настройки); проверка: `ruff`, `ty`, тесты зелёные, grep старых адресов в `src` пуст
+- [x] 2.6 Удалить обработчики и тесты страниц, уходящих по REMOVED-требованиям (`file1…5`, `adjusttemp`, `adjustspeed`, `adjustzoffset`, калибровка Elegoo, Advanced, старые настройки); проверка: `ruff`, `ty`, тесты зелёные, grep старых адресов в `src` пуст
 
 ## 3. Главная, печать, заставка
 

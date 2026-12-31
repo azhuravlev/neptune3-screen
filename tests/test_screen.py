@@ -26,21 +26,10 @@ def booted(status=None):
     return h
 
 
-def test_main_temps():
-    h = booted(
-        {
-            "extruder": {"temperature": 25.6, "target": 0.0},
-            "heater_bed": {"temperature": 60.2, "target": 60.0},
-            "fan": {"speed": 0.0},
-        }
-    )
+def test_refresh_idle():
+    h = booted()
     h.screen.refresh()
-    assert h.sent == [
-        "set.va0.val=0",
-        "printing=0",
-        'main.nozzletemp.txt="25 / 0"',
-        'main.bedtemp.txt="60 / 60"',
-    ]
+    assert h.sent == ["printing=0"]
 
 
 def test_print_keeps_screen_awake():
@@ -75,13 +64,6 @@ def test_no_print_data_when_idle():
     h = booted()
     h.screen.refresh()
     assert not any(c.startswith("printpause.") for c in h.sent)
-
-
-def test_screen_requests_print_data():
-    h = booted(PRINTING)
-    h.sent.clear()
-    h.press((0x1044, 10))
-    assert "printpause.printprocess.val=42" in h.sent
 
 
 def test_print_started_from_mainsail():
@@ -128,18 +110,6 @@ def test_print_cancelled():
     assert h.sent == ["page main"]
 
 
-def test_reopen_print_page():
-    h = booted(PRINTING)
-    h.sent.clear()
-    h.press((0x1044, 22))
-    assert h.sent == [
-        "main.va0.val=1",
-        'printpause.t0.txt="cube"',
-        "printpause.printprocess.val=42",
-        'printpause.printvalue.txt="42"',
-    ]
-
-
 def test_boot_during_print_shows_print_page():
     h = Harness()
     h.screen.update_status(PRINTING)
@@ -150,16 +120,13 @@ def test_boot_during_print_shows_print_page():
 # Ответы на опросы экрана
 
 
-def test_temperature_poll():
+def test_pretemp_poll():
     h = booted({"extruder": {"temperature": 30.0, "target": 200.0}})
     h.press((0x1044, 11))
-    assert h.sent == ['main.nozzletemp.txt="30 / 200"', 'main.bedtemp.txt="0 / 0"']
-
-
-def test_page_change_sends_z_offset():
-    h = booted({"gcode_move": {"homing_origin": [0.0, 0.0, 0.12]}})
-    h.press((0x110E, 1))
-    assert h.sent == ["leveldata.z_offset.val=12"]
+    assert h.sent == [
+        'pretemp.nozzletemp.txt="30 / 200"',
+        'pretemp.bedtemp.txt="0 / 0"',
+    ]
 
 
 def test_hardware_test_offer_ignored_silently(caplog):
@@ -193,7 +160,7 @@ def test_homing_error_page():
 
 def test_probe_error_page():
     h = booted()
-    h.press((0x1044, 9))
+    h.screen.gcode("BED_MESH_CALIBRATE")
     h.finish("Probe triggered prior to movement")
     assert h.sent == ["page err_probefail"]
 

@@ -24,13 +24,12 @@ def run_service(tmp_path, scenario, state="ready"):
 def test_boot_after_ready(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
-        assert fake.commands[:2] == ["page boot", "main.va0.val=1"]
-        assert fake.commands[2].startswith('information.sversion.txt="')
-        assert fake.commands[3] == "leveldata.z_offset.val=0"
+        assert fake.commands[0] == "page boot"
+        assert fake.commands[1].startswith('information.sversion.txt="')
         # фейк — стоковый экран без рукопожатия 0x4202: на середине page boot повторяется
         progress = [f"boot.j0.val={i}" for i in range(101)]
-        assert fake.commands[4:106] == progress[:50] + ["page boot"] + progress[50:]
-        assert fake.commands[106] == "page main"
+        assert fake.commands[2:104] == progress[:50] + ["page boot"] + progress[50:]
+        assert fake.commands[104] == "page main"
 
     run_service(tmp_path, scenario)
 
@@ -149,12 +148,7 @@ def test_screen_restart_touch(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
         fake.touch(bytes.fromhex("5aa506831044 01000c"))
-        await fake.wait_for(lambda: "main.va0.val=1" in fake.commands[-1:])
-        assert fake.commands[-4:] == [
-            "tm0.en=0",
-            "va0.val=0",
-            "tm1.en=1",
-            "main.va0.val=1",
-        ]
+        await fake.wait_for(lambda: "tm1.en=1" in fake.commands[-1:])
+        assert fake.commands[-3:] == ["tm0.en=0", "va0.val=0", "tm1.en=1"]
 
     run_service(tmp_path, scenario)
