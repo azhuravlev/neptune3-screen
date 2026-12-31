@@ -166,10 +166,28 @@ def test_open_z_offset_page():
     ]
 
 
-def test_save_z_offset():
+def test_leave_calibration_without_saving():
+    h = Harness().boot(**HOMED)
+    h.press((0x1040, 1))
+    assert h.gcodes == ["G1 Z15 F1000"]
+
+
+def test_leave_calibration_not_homed():
     h = Harness().boot()
     h.press((0x1040, 1))
-    assert h.gcodes == ["Z_OFFSET_APPLY_PROBE\nG1 Z15 F1000\nSAVE_CONFIG"]
+    assert h.gcodes == []
+
+
+def test_save_z_offset():
+    h = Harness().boot(**HOMED)
+    h.press((0x1040, 7))
+    assert h.gcodes == ["Z_OFFSET_APPLY_PROBE\nSAVE_CONFIG"]
+
+
+def test_save_z_offset_refused_while_printing():
+    h = Harness().boot("printing")
+    h.press((0x1040, 7))
+    assert h.gcodes == []
 
 
 # Файлы и печать

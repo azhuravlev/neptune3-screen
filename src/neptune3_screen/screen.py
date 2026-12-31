@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import os
+import tomllib
 from collections.abc import Callable, Coroutine
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -96,8 +97,12 @@ def display_name(filename: str) -> str:
 def service_version() -> str:
     try:
         return version("neptune3-screen")
-    except PackageNotFoundError:  # запуск из checkout через PYTHONPATH
-        return "dev"
+    except PackageNotFoundError:  # запуск из checkout через PYTHONPATH, как на принтере
+        try:
+            with open(Path(__file__).parents[2] / "pyproject.toml", "rb") as f:
+                return tomllib.load(f)["project"]["version"]
+        except (OSError, KeyError, tomllib.TOMLDecodeError):
+            return "dev"
 
 
 def print_time(seconds: float) -> str:
@@ -380,6 +385,9 @@ class Screen:
         self.show_mesh()
         self.show_z_offset("leveldata")
         for percent in range(101):
+            if percent == 50 and not self.own_firmware:
+                # сразу после сброса MCU ответ на первый page boot теряется; экран и так на boot
+                self.send("page boot")
             self.send(f"boot.j0.val={percent}")
             await asyncio.sleep(self.boot_step_delay)
         self.send("page main")
@@ -945,7 +953,15 @@ class Screen:
 
     def on_settings_back(self, value: int) -> bool:
         if value == 1:
-            self.gcode("Z_OFFSET_APPLY_PROBE\nG1 Z15 F1000\nSAVE_CONFIG")
+            # «назад» из калибровки: смещение действует до перезапуска, сохраняет только кнопка Save
+            if self.homed("z"):
+                self.gcode("G1 Z15 F1000")
+        elif value == 7:
+            # Save на своей прошивке; SAVE_CONFIG перезапускает Klipper, во время печати нельзя
+            if self.print_state() in ACTIVE_PRINT:
+                log.warning("SAVE_CONFIG refused while printing")
+            else:
+                self.gcode("Z_OFFSET_APPLY_PROBE\nSAVE_CONFIG")
         elif value == 2:
             self.gcode("BED_MESH_PROFILE LOAD=default")
         elif value in (4, 5, 6):

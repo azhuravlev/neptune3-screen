@@ -196,3 +196,23 @@ def test_probe_error_page():
     h.press((0x1044, 9))
     h.finish("Probe triggered prior to movement")
     assert h.sent == ["page err_probefail"]
+
+
+def test_own_firmware_no_boot_retry():
+    h = Harness()
+    h.screen.boot_step_delay = 0
+
+    async def run():
+        task = asyncio.create_task(h.screen.boot())
+        await asyncio.sleep(0)  # page boot отправлен, экран отвечает рукопожатием
+        h.press((0x4202, 1))
+        await task
+
+    asyncio.run(run())
+    assert h.sent.count("page boot") == 1 and h.screen.own_firmware
+
+
+def test_service_version_from_pyproject():
+    from neptune3_screen.screen import service_version
+
+    assert service_version() != "dev"

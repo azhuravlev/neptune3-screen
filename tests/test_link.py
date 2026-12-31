@@ -27,8 +27,10 @@ def test_boot_after_ready(tmp_path):
         assert fake.commands[:2] == ["page boot", "main.va0.val=1"]
         assert fake.commands[2].startswith('information.sversion.txt="')
         assert fake.commands[3] == "leveldata.z_offset.val=0"
-        assert fake.commands[4:105] == [f"boot.j0.val={i}" for i in range(101)]
-        assert fake.commands[105] == "page main"
+        # фейк — стоковый экран без рукопожатия 0x4202: на середине page boot повторяется
+        progress = [f"boot.j0.val={i}" for i in range(101)]
+        assert fake.commands[4:106] == progress[:50] + ["page boot"] + progress[50:]
+        assert fake.commands[106] == "page main"
 
     run_service(tmp_path, scenario)
 
@@ -50,7 +52,7 @@ def test_klipper_restart_reboots_screen(tmp_path):
         fake.drop_clients()
         await fake.wait_for(lambda: fake.commands.count("page main") == 2)
         assert fake.connections == 2
-        assert fake.commands.count("page boot") == 2
+        assert fake.commands.count("page boot") == 4  # по повтору на каждую загрузку
 
     run_service(tmp_path, scenario)
 
