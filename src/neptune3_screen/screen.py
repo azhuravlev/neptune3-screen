@@ -18,6 +18,7 @@ from .core import (
 )
 from .dashboard import Dashboard
 from .messages import Messages
+from .objects import Objects
 from .prepare import Prepare
 from .printing import Printing
 from .settings import Settings
@@ -31,7 +32,7 @@ KEY_BED_LEVEL = 0x1044  # опросы страниц: pretemp (11) и серд�
 FIRMWARE_REQUIRED = "Screen firmware n3s-3 required"
 
 
-class Screen(Dashboard, Printing, Tune, Prepare, Messages, Settings):
+class Screen(Dashboard, Printing, Tune, Objects, Prepare, Messages, Settings):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.load_state()

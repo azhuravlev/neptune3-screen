@@ -6,6 +6,7 @@ from test_printing import printing
 
 PRINT = 0x5002
 TUNE = 0x5005
+OBJECTS = 0x5008
 DIALOG = 0x5004
 PAGE = 0x4203
 
@@ -108,6 +109,31 @@ def test_tile_opens_tune_on_nozzle():
     h.press((PRINT, 5))
     assert h.screen.tune_select == "nozzle"
     assert h.sent[-1] == "page tune"
+
+
+def test_exclude_object():
+    h = printing(
+        exclude_object={
+            "objects": [{"name": "part_1"}, {"name": "part_2"}],
+            "excluded_objects": [],
+            "current_object": "part_1",
+        }
+    )
+    h.press((PRINT, 9), (PAGE, 68))
+    assert 'objects.b1.txt=" » part_1"' in h.sent
+    assert 'objects.b2.txt="   part_2"' in h.sent
+    assert 'objects.tpage.txt="1/1"' in h.sent
+    h.press((OBJECTS, 2), (PAGE, 12), (DIALOG, 1))
+    assert h.gcodes == ["EXCLUDE_OBJECT NAME=part_2"]
+    h.sent.clear()
+    h.press((PAGE, 68))
+    assert 'objects.b2.txt=" × part_2"' in h.sent
+
+
+def test_objects_hint():
+    h = printing()
+    h.press((PRINT, 9), (PAGE, 68))
+    assert any("Label objects" in c for c in h.sent)
 
 
 def test_pause_at_layer():
