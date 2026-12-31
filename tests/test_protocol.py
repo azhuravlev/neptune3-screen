@@ -12,6 +12,16 @@ def test_encode_long_command_intact():
     assert encode(command) == command.encode() + b"\xff\xff\xff"
 
 
+def test_encode_utf8():
+    assert (
+        encode('main.tnoz.txt="215°"') == 'main.tnoz.txt="215°"'.encode() + b"\xff" * 3
+    )
+    assert (
+        encode('t.txt="Ёлка"')
+        == b't.txt="\xd0\x81\xd0\xbb\xd0\xba\xd0\xb0"\xff\xff\xff'
+    )
+
+
 def test_touch_in_one_chunk():
     assert FrameParser().feed(PAUSE) == [Touch(0x100A, 1)]
 

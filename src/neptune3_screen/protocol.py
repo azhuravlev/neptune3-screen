@@ -23,7 +23,8 @@ class Console(NamedTuple):
 
 
 def encode(command: str) -> bytes:
-    return command.encode("ascii", "replace") + END
+    """Проект n3s-3 и его шрифты в UTF-8: `°`, `»` и кириллица доходят как есть."""
+    return command.encode("utf-8") + END
 
 
 class FrameParser:
