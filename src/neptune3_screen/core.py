@@ -39,6 +39,19 @@ GcodeDone = Callable[[str | None], None]
 Handler = Callable[[int], bool | None]
 
 
+def rgb565(r: int, g: int, b: int) -> int:
+    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+
+
+# Цвета n3s-3 (design: «Стиль без фоновых картинок»)
+TILE = rgb565(40, 46, 56)
+TEXT = rgb565(230, 233, 238)
+GREEN = rgb565(46, 160, 67)
+AMBER = rgb565(240, 160, 32)
+BLUE = rgb565(47, 129, 247)
+RED = rgb565(220, 53, 69)
+
+
 def display_name(filename: str) -> str:
     name = os.path.splitext(os.path.basename(filename))[0].replace('"', "'")
     return name if len(name) <= NAME_MAX else name[: NAME_MAX - 2] + ".."
@@ -103,7 +116,8 @@ class Core:
         self.interface = 0  # из рукопожатия 0x4202
         self.blocked = False  # загрузка кончилась без n3s-3, ждём рукопожатия 2
         self.page: int | None = None  # номер показанной страницы n3s-3
-        self.macros: list[str] = []
+        self.macros: list[str] = []  # без служебных `_…`
+        self.all_macros: set[str] = set()
         self.selected: str | None = None
         self.unit = 10  # шаг температуры
         self.preset_select = 0
@@ -192,14 +206,28 @@ class Core:
         if handler is None or handler(value) is False:
             log.info("unsupported touch addr=0x%04X value=0x%X", addr, value)
 
-    def handlers(self) -> dict[int, Handler]:
-        """Адреса всех разделов: `register()` каждого класса в MRO, база первой."""
-        table: dict[int, Handler] = {}
+    def _collect(self, method: str) -> dict:
+        """Словари `method()` каждого класса в MRO, база первой."""
+        table: dict = {}
         for cls in reversed(type(self).__mro__):
-            register = cls.__dict__.get("register")
-            if register is not None:
-                table.update(register(self))
+            collect = cls.__dict__.get(method)
+            if collect is not None:
+                table.update(collect(self))
         return table
+
+    def handlers(self) -> dict[int, Handler]:
+        """Адреса нажатий всех разделов (`register()`)."""
+        return self._collect("register")
+
+    def page_views(self) -> dict[int, Callable[[], None]]:
+        """Номер страницы n3s-3 -> функция, заполняющая её поля (`pages()`)."""
+        return self._collect("pages")
+
+    def show_page(self) -> None:
+        """Поля показанной страницы; другим страницам ничего не шлём."""
+        view = self.page_views().get(self.page) if self.page is not None else None
+        if view:
+            view()
 
     def register(self) -> dict[int, Handler]:
         return {
@@ -223,3 +251,4 @@ class Core:
 
     def on_page(self, value: int) -> None:
         self.page = value
+        self.show_page()

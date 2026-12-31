@@ -3,7 +3,7 @@
 import asyncio
 from pathlib import Path
 
-from .core import Core, Handler, display_name
+from .core import AMBER, BED, BLUE, GREEN, NOZZLE, RED, Core, Handler, display_name
 from .files import read_preview
 from .thumbs import thumbnail
 
@@ -23,13 +23,23 @@ def print_time(seconds: float) -> str:
     return f"{minutes // 60} h {minutes % 60} min"
 
 
-def png_colpic(path: Path, size: int, colors: int) -> str | None:
+def png_colpic(
+    path: Path,
+    size: int,
+    colors: int,
+    background: tuple[int, int, int] = THUMB_BACKGROUND,
+) -> str | None:
     """ColPic из PNG-миниатюры Orca; кэш по mtime, считать в потоке."""
     try:
         mtime = path.stat().st_mtime_ns
     except OSError:
         return None
-    return thumbnail(path, mtime, size, THUMB_BACKGROUND, colors)
+    return thumbnail(path, mtime, size, background, colors)
+
+
+def hours_minutes(seconds: float) -> str:
+    minutes = int(seconds) // 60
+    return f"{minutes // 60}:{minutes % 60:02d}"
 
 
 class Printing(Core):
@@ -44,6 +54,34 @@ class Printing(Core):
 
     def progress(self) -> int:
         return int(self.get("virtual_sdcard", "progress") * 100)
+
+    def remaining(self) -> float:
+        """Остаток печати в секундах по прогрессу."""
+        progress = self.get("virtual_sdcard", "progress")
+        duration = self.get("print_stats", "print_duration")
+        if progress <= 0:
+            return 0.0
+        return max(duration / progress - duration, 0.0)
+
+    def heating(self, heater: str) -> bool:
+        return self.target(heater) > self.temperature(heater) + 3
+
+    def status_line(self) -> tuple[str, int]:
+        """Текст и цвет строки состояния; M117 заменяет текст, цвет остаётся."""
+        state = self.print_state()
+        if self.get("webhooks", "state", "ready") != "ready":
+            text, color = "Error", RED
+        elif state == "printing":
+            text = f"Printing {self.progress()}% · {hours_minutes(self.remaining())}"
+            color = BLUE
+        elif state == "paused":
+            text, color = "Paused", AMBER
+        elif self.heating(NOZZLE) or self.heating(BED):
+            text, color = "Heating", AMBER
+        else:
+            text, color = "Ready", GREEN
+        message = self.get("display_status", "message", "") or ""
+        return (message or text).replace('"', "'"), color
 
     def on_print_state(self, old: str, new: str) -> None:
         if new == "printing" and old != "paused":

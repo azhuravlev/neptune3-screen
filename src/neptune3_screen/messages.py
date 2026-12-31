@@ -30,7 +30,8 @@ class Messages(Core):
 
     def set_macros(self, objects: list[str]) -> None:
         """Имена из objects/list: `gcode_macro <имя>`, служебные `_…` скрыты."""
-        names = (o.split(" ", 1)[1] for o in objects if o.startswith("gcode_macro "))
+        names = [o.split(" ", 1)[1] for o in objects if o.startswith("gcode_macro ")]
+        self.all_macros = set(names)
         self.macros = [n for n in names if not n.startswith("_")]
 
     def show_macros(self) -> None:

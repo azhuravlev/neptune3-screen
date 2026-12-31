@@ -16,6 +16,7 @@ from .core import (
     display_name,
     service_version,
 )
+from .dashboard import Dashboard
 from .messages import Messages
 from .prepare import Prepare
 from .printing import Printing
@@ -29,7 +30,7 @@ KEY_BED_LEVEL = 0x1044  # опросы страниц: pretemp (11) и серд�
 FIRMWARE_REQUIRED = "Screen firmware n3s-3 required"
 
 
-class Screen(Printing, Prepare, Messages, Settings):
+class Screen(Dashboard, Printing, Prepare, Messages, Settings):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.load_state()
@@ -51,6 +52,7 @@ class Screen(Printing, Prepare, Messages, Settings):
         return True
 
     def refresh(self) -> None:
+        self.show_page()
         self.show_sensor()
         # своя прошивка не гасит экран, пока printing=1; стоковая отбросит команду
         self.send(f"printing={int(self.print_state() in ACTIVE_PRINT)}")
