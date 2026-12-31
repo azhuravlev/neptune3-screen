@@ -37,9 +37,19 @@ def test_main_temps():
     h.screen.refresh()
     assert h.sent == [
         "set.va0.val=0",
+        "printing=0",
         'main.nozzletemp.txt="25 / 0"',
         'main.bedtemp.txt="60 / 60"',
     ]
+
+
+def test_print_keeps_screen_awake():
+    h = booted()
+    h.screen.update_status(PRINTING)
+    assert "dim=multiset.h0.val" in h.sent
+    h.sent.clear()
+    h.screen.refresh()
+    assert "printing=1" in h.sent
 
 
 def test_filament_sensor_state_in_refresh():
@@ -83,6 +93,7 @@ def test_print_started_from_mainsail():
         "printpause.t0.txt=\"cube 'v2'\"",
         "restFlag1=0",
         "restFlag2=1",
+        "dim=multiset.h0.val",
         "page printpause",
     ]
 

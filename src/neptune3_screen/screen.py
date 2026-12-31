@@ -251,6 +251,7 @@ class Screen:
         self.send(f'printpause.t0.txt="{name}"')
         self.send("restFlag1=0")
         self.send("restFlag2=1")
+        self.send("dim=multiset.h0.val")
         self.send("page printpause")
 
     def show_main_temps(self) -> None:
@@ -334,6 +335,8 @@ class Screen:
         if self.sensor in self.status:
             self.send(f"set.va1.val={int(self.sensor_enabled())}")
         self.send(f"set.va0.val={int(self.fan_on())}")
+        # своя прошивка не гасит экран, пока printing=1; стоковая отбросит команду
+        self.send(f"printing={int(self.print_state() in ACTIVE_PRINT)}")
         self.show_main_temps()
         if self.heat_wait and self.temperature(NOZZLE) >= self.target(NOZZLE) - 5:
             self.heat_wait = False
