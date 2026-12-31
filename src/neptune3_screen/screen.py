@@ -66,6 +66,7 @@ KEY_FILAMENT_CHECK = 0x105E
 KEY_POWER_CONTINUE = 0x105F
 KEY_STORE_MEMORY = 0x1098
 KEY_CHANGE_PAGE = 0x110E
+KEY_FILE_BACK = 0x2183  # «назад» из списка файлов, page main экран делает сам
 KEY_PRINT_FILE = 0x2198
 KEY_SELECT_FILE = 0x2199
 KEY_PRESET_NOZZLE = 0x2200
@@ -738,7 +739,14 @@ class Screen:
             KEY_HARDWARE_TEST: lambda v: v == 0x0F,  # предложение теста, игнорируем
             KEY_CONSOLE: self.on_console_back,
             KEY_FIRMWARE: self.on_firmware,
+            KEY_FILE_BACK: self.on_file_back,
         }
+
+    def on_file_back(self, value: int) -> bool:
+        if value != 10:
+            return False
+        self.list_page = 0  # миниатюры закрытого списка больше не шлём
+        return True
 
     def on_firmware(self, value: int) -> bool:
         if value != 1:

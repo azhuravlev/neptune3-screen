@@ -348,6 +348,16 @@ def test_list_thumbnails_follow_paging(tmp_path):
     assert "file1.th0.write(file1.thv.txt)" in h.sent
 
 
+def test_list_back_stops_thumbnails(tmp_path, caplog):
+    h = list_harness(tmp_path)
+    h.press((0x1002, 1))
+    with caplog.at_level(logging.INFO):
+        h.press((0x2183, 10))
+    h.sent.clear()
+    h.run_spawned()
+    assert h.sent == [] and "unsupported" not in caplog.text
+
+
 def test_list_paging_forward(tmp_path):
     h = list_harness(tmp_path)
     h.press((0x2198, 4))  # «вперёд» на file2
