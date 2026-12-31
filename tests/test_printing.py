@@ -206,6 +206,38 @@ def test_print_page_home_and_light():
     assert h.sent[-1] == "page main"
 
 
+def test_left_alone_shows_saver():
+    h = printing(
+        print_stats={
+            "state": "printing",
+            "filename": "cube.gcode",
+            "print_duration": 1800.0,
+            "info": {"current_layer": 57, "total_layer": 218},
+        },
+        virtual_sdcard={"progress": 0.42},
+    )
+    h.screen.refresh()  # слой из print_stats.info
+    h.sent.clear()
+    h.press((0x4203, 23))  # таймер гашения открыл saver
+    assert h.sent == [
+        'saver.tpct.txt="42%"',
+        'saver.tuntil.txt="until 14:12"',
+        'saver.tlayer.txt="layer 57/218"',
+    ]  # миниатюра уже в va1, повторно не передаётся
+
+
+def test_saver_updates_every_ten_seconds():
+    h = printing()
+    h.press((0x4203, 23))
+    h.sent.clear()
+    h.time = 4.0
+    h.screen.refresh()
+    assert not any(c.startswith("saver.") for c in h.sent)
+    h.time = 10.0
+    h.screen.refresh()
+    assert any(c.startswith("saver.tpct") for c in h.sent)
+
+
 def test_print_cancelled():
     h = printing()
     h.screen.update_status({"print_stats": {"state": "cancelled"}})

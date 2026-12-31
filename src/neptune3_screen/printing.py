@@ -13,7 +13,8 @@ from .thumbs import thumbnail
 
 log = logging.getLogger(__name__)
 
-PRINT_PAGE, FINISH_PAGE = 19, 24
+PRINT_PAGE, SAVER_PAGE, FINISH_PAGE = 19, 23, 24
+SAVER_INTERVAL = 10.0  # с между обновлениями заставки
 THUMB_BACKGROUND = (20, 23, 28)  # фон страниц n3s-3 под миниатюрой 160
 PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
 TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
@@ -64,9 +65,12 @@ class Printing(Core):
             KEY_PRINT_PAGE: self.on_print_page,
         }
 
+    saver_at = float("-inf")  # когда заставка последний раз получила поля
+
     def pages(self) -> dict:
         return {
             PRINT_PAGE: self.show_print_page,
+            SAVER_PAGE: self.show_saver,
             FINISH_PAGE: self.show_finish_fields,
         }
 
@@ -215,6 +219,17 @@ class Printing(Core):
     def show_print_finish(self) -> None:
         self.show_finish_fields()
         self.send("page printfinish")
+
+    def show_saver(self) -> None:
+        """Заставка: раз в SAVER_INTERVAL и сразу при показе; миниатюру экран берёт из va1."""
+        now = self.clock()
+        if not self.page_fresh and now - self.saver_at < SAVER_INTERVAL:
+            return
+        self.saver_at = now
+        until = (self.now() + timedelta(seconds=self.remaining())).strftime("%H:%M")
+        self.send(f'saver.tpct.txt="{self.progress()}%"')
+        self.send(f'saver.tuntil.txt="until {until}"')
+        self.send(f'saver.tlayer.txt="{self.layer_text()}"')
 
     # Print again: последний напечатанный файл
 

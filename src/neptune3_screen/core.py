@@ -123,6 +123,7 @@ class Core:
         self.interface = 0  # из рукопожатия 0x4202
         self.blocked = False  # загрузка кончилась без n3s-3, ждём рукопожатия 2
         self.page: int | None = None  # номер показанной страницы n3s-3
+        self.page_fresh = False
         self.macros: list[str] = []  # без служебных `_…`
         self.all_macros: set[str] = set()
         self.selected: str | None = None
@@ -261,7 +262,11 @@ class Core:
 
     def on_page(self, value: int) -> None:
         self.page = value
-        self.show_page()
+        self.page_fresh = True  # страница только что показана: поля сразу, без пауз
+        try:
+            self.show_page()
+        finally:
+            self.page_fresh = False
 
     # Подсветка: главная и страница печати
 
