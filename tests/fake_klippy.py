@@ -14,6 +14,8 @@ class FakeKlippy:
         self.gcodes: list[str] = []
         self.gcode_errors: set[str] = set()
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
+        # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
+        self.interface: int | None = 2
         self.connections = 0
         self.writers: list[asyncio.StreamWriter] = []
         self.changed = asyncio.Event()
@@ -91,7 +93,10 @@ class FakeKlippy:
             return {"eventtime": 0.0, "status": self.status}
         if method == "serial_bridge/send":
             data = base64.b64decode(params["data"])
-            self.commands += [c.decode() for c in data.split(b"\xff\xff\xff")[:-1]]
+            commands = [c.decode() for c in data.split(b"\xff\xff\xff")[:-1]]
+            self.commands += commands
+            if "page boot" in commands and self.interface is not None:
+                self.touch(bytes.fromhex("5aa5068342020100") + bytes([self.interface]))
             return {"bytes_sent": len(data)}
         if method == "gcode/script":
             self.gcodes.append(params["script"])

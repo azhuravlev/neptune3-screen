@@ -50,9 +50,21 @@ class Harness:
         self.gcodes.append(script)
         self.dones.append(done)
 
+    def run_boot(self, interface: int | None = 2) -> None:
+        """Загрузка; экран отвечает на page boot рукопожатием interface (None — молчит)."""
+
+        async def run():
+            task = asyncio.create_task(self.screen.boot())
+            await asyncio.sleep(0)  # page boot отправлен
+            if interface is not None:
+                self.press((0x4202, interface))
+            await task
+
+        asyncio.run(run())
+
     def boot(self, state="standby", **status) -> "Harness":
         self.screen.update_status({"print_stats": {"state": state}, **TEMPS, **status})
-        asyncio.run(self.screen.boot())
+        self.run_boot()
         self.sent.clear()
         return self
 

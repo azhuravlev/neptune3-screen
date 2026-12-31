@@ -5,10 +5,12 @@
 """
 
 import asyncio
+import logging
 
 from .core import (
     ACTIVE_PRINT,
     DEFAULT_PRESETS,
+    INTERFACE,
     GcodeDone,
     Handler,
     display_name,
@@ -21,7 +23,10 @@ from .settings import Settings
 
 __all__ = ["DEFAULT_PRESETS", "GcodeDone", "Screen", "display_name", "service_version"]
 
+log = logging.getLogger(__name__)
+
 KEY_BED_LEVEL = 0x1044  # опросы страниц: pretemp (11) и сердцебиение boot (12)
+FIRMWARE_REQUIRED = "Screen firmware n3s-3 required"
 
 
 class Screen(Printing, Prepare, Messages, Settings):
@@ -53,16 +58,24 @@ class Screen(Printing, Prepare, Messages, Settings):
             self.show_print_data()
 
     async def boot(self) -> None:
-        self.booted = False
-        self.own_firmware = False  # своя прошивка ответит на page boot нажатием 0x4202
+        self.booted = self.blocked = False
+        self.interface = 0  # своя прошивка ответит на page boot нажатием 0x4202
         self.send("page boot")
         self.send(f'information.sversion.txt="{service_version()}"')
         for percent in range(101):
-            if percent == 50 and not self.own_firmware:
+            if percent == 50 and not self.interface:
                 # сразу после сброса MCU ответ на первый page boot теряется; экран и так на boot
                 self.send("page boot")
             self.send(f"boot.j0.val={percent}")
             await asyncio.sleep(self.boot_step_delay)
+        if self.interface < INTERFACE:
+            log.warning("screen firmware n3s-3 required (interface %d)", self.interface)
+            self.send(f'boot.t0.txt="{FIRMWARE_REQUIRED}"')
+            self.blocked = True
+            return
+        self.finish_boot()
+
+    def finish_boot(self) -> None:
         self.send("page main")
         self.show_macros()
         self.booted = True
@@ -72,5 +85,6 @@ class Screen(Printing, Prepare, Messages, Settings):
     async def run(self) -> None:
         await self.boot()
         while True:
-            self.refresh()
+            if self.booted:
+                self.refresh()
             await asyncio.sleep(self.refresh_interval)

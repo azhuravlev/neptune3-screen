@@ -26,6 +26,7 @@ NOZZLE, BED = "extruder", "heater_bed"
 KEY_HARDWARE_TEST = 0x2202
 KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
+INTERFACE = 2  # n3s-3; n3s-1/2 шлют 1, сток — ничего
 
 GCODE_ERROR_PAGES = (
     ("Probe triggered prior to movement", "err_probefail"),
@@ -96,7 +97,8 @@ class Core:
         self.max_temp = {NOZZLE: float("inf"), BED: float("inf")}
         self.status: dict[str, dict] = {}
         self.booted = False
-        self.own_firmware = False
+        self.interface = 0  # из рукопожатия 0x4202
+        self.blocked = False  # загрузка кончилась без n3s-3, ждём рукопожатия 2
         self.page: int | None = None  # номер показанной страницы n3s-3
         self.macros: list[str] = []
         self.selected: str | None = None
@@ -180,6 +182,9 @@ class Core:
 
     def on_touch(self, touch: Touch) -> None:
         addr, value = touch
+        if self.interface < INTERFACE and addr != KEY_FIRMWARE:
+            log.info("touch addr=0x%04X ignored: screen firmware n3s-3 required", addr)
+            return
         handler = self.handlers().get(addr)
         if handler is None or handler(value) is False:
             log.info("unsupported touch addr=0x%04X value=0x%X", addr, value)
@@ -201,11 +206,17 @@ class Core:
         }
 
     def on_firmware(self, value: int) -> bool:
-        if value != 1:
+        if value < 1:
             return False
-        self.own_firmware = True
+        self.interface = value
         log.info("screen firmware n3s, interface %d", value)
+        if self.blocked and value >= INTERFACE:
+            self.blocked = False
+            self.finish_boot()
         return True
+
+    def finish_boot(self) -> None:
+        """Конец загрузки после рукопожатия n3s-3; Screen переопределяет."""
 
     def on_page(self, value: int) -> None:
         self.page = value

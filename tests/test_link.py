@@ -4,10 +4,11 @@ from fake_klippy import FakeKlippy
 from neptune3_screen.__main__ import run
 
 
-def run_service(tmp_path, scenario, state="ready"):
+def run_service(tmp_path, scenario, state="ready", interface=2):
     async def main():
         fake = FakeKlippy(str(tmp_path / "k.sock"))
         fake.state = state
+        fake.interface = interface
         await fake.start()
         service = asyncio.create_task(
             run(fake.path, "screen", retry_delay=0.01, boot_step_delay=0)
@@ -26,12 +27,23 @@ def test_boot_after_ready(tmp_path):
         await fake.wait_for(lambda: "page main" in fake.commands)
         assert fake.commands[0] == "page boot"
         assert fake.commands[1].startswith('information.sversion.txt="')
-        # фейк — стоковый экран без рукопожатия 0x4202: на середине page boot повторяется
         progress = [f"boot.j0.val={i}" for i in range(101)]
-        assert fake.commands[2:104] == progress[:50] + ["page boot"] + progress[50:]
-        assert fake.commands[104] == "page main"
+        assert fake.commands[2:103] == progress
+        assert fake.commands[103] == "page main"
 
     run_service(tmp_path, scenario)
+
+
+def test_stock_screen_stays_on_boot(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "boot.j0.val=100" in fake.commands)
+        await fake.wait_for(lambda: fake.commands[-1].startswith("boot.t0.txt="))
+        # без рукопожатия 0x4202 на середине page boot повторяется
+        assert fake.commands.count("page boot") == 2
+        assert fake.commands[-1] == 'boot.t0.txt="Screen firmware n3s-3 required"'
+        assert "page main" not in fake.commands
+
+    run_service(tmp_path, scenario, interface=None)
 
 
 def test_no_boot_until_ready(tmp_path):
@@ -51,7 +63,7 @@ def test_klipper_restart_reboots_screen(tmp_path):
         fake.drop_clients()
         await fake.wait_for(lambda: fake.commands.count("page main") == 2)
         assert fake.connections == 2
-        assert fake.commands.count("page boot") == 4  # по повтору на каждую загрузку
+        assert fake.commands.count("page boot") == 2
 
     run_service(tmp_path, scenario)
 

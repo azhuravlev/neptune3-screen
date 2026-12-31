@@ -1,5 +1,3 @@
-import asyncio
-
 from harness import Harness
 
 PRINTING = {
@@ -21,7 +19,7 @@ PRINTING = {
 def booted(status=None):
     h = Harness()
     h.screen.update_status(status or {})
-    asyncio.run(h.screen.boot())
+    h.run_boot()
     h.sent.clear()
     return h
 
@@ -113,7 +111,7 @@ def test_print_cancelled():
 def test_boot_during_print_shows_print_page():
     h = Harness()
     h.screen.update_status(PRINTING)
-    asyncio.run(h.screen.boot())
+    h.run_boot()
     assert h.sent[-1] == "page printpause"
 
 
@@ -165,18 +163,34 @@ def test_probe_error_page():
     assert h.sent == ["page err_probefail"]
 
 
-def test_own_firmware_no_boot_retry():
+# Рукопожатие n3s-3
+
+
+def test_own_firmware_answered():
     h = Harness()
-    h.screen.boot_step_delay = 0
+    h.run_boot(2)
+    assert h.sent.count("page boot") == 1
+    assert "page main" in h.sent and h.screen.booted
 
-    async def run():
-        task = asyncio.create_task(h.screen.boot())
-        await asyncio.sleep(0)  # page boot отправлен, экран отвечает рукопожатием
-        h.press((0x4202, 1))
-        await task
 
-    asyncio.run(run())
-    assert h.sent.count("page boot") == 1 and h.screen.own_firmware
+def test_old_firmware_blocks(caplog):
+    h = Harness()
+    h.run_boot(1)
+    assert "screen firmware n3s-3 required" in caplog.text
+    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-3 required"'
+    assert "page main" not in h.sent
+    h.press((0x100A, 1))
+    assert h.gcodes == []
+    h.press((0x4202, 2))  # экран перепрошили: загрузка доходит до главной
+    assert "page main" in h.sent and h.screen.booted
+
+
+def test_screen_did_not_answer_page_boot(caplog):
+    h = Harness()
+    h.run_boot(None)
+    assert h.sent.index("page boot", 1) == h.sent.index("boot.j0.val=50") - 1
+    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-3 required"'
+    assert "screen firmware n3s-3 required (interface 0)" in caplog.text
 
 
 def test_shown_page_reported_by_screen():
