@@ -84,8 +84,9 @@
 | 0x5005 | tune                                         | 1–3 выбор сопло/стол/обдув; 4–6 выбор скорость/поток/Z; 7–9 шаг; 10 плюс; 11 минус; 12 Apply to probe; 0 назад                                                                                |
 | 0x5006 | calib/mesh/zprobe/screws/pid                 | см. `screen-calibration`                                                                                                                                                                      |
 | 0x5007 | prepare/filament/positions                   | см. `screen-controls`                                                                                                                                                                         |
-| 0x5008 | settings/about/journal/history/objects/error | см. спеки                                                                                                                                                                                     |
+| 0x5008 | settings/about/journal/history/objects/error | см. спеки; objects: 1–6 строка; 7 ▲; 8 ▼; 0 назад                                                                                                                                             |
 | 0x4203 | любая новая                                  | id показанной страницы                                                                                                                                                                        |
+| 0x4204 | kbd_num в режиме 1 (`kbd_num.mode=1`)        | кадр 42, как консоль: набранное число (слой паузы)                                                                                                                                            |
 
 Числа и строки страница отдаёт так же: `printh` с адресом, а текст — кадром `42`, как консоль.
 
