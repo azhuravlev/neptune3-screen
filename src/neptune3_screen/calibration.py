@@ -277,11 +277,7 @@ class Calibration(Dialog):
             if active and z is not None
             else 'zprobe.tz.txt="-"'
         )
-        hint = (
-            "Lower until paper drags, then Accept"
-            if active
-            else "Start homes and probes"
-        )
+        hint = "Lower until paper drags" if active else "Start homes and probes"
         self.send(f'zprobe.thint.txt="{hint}"')
         for i in range(len(ZPROBE_STEPS)):
             self.send(f"zprobe.bs{i + 1}.bco={BLUE if i == self.zprobe_step else TILE}")
@@ -416,9 +412,9 @@ class Calibration(Dialog):
             f'pid.tcur.txt="now {self.temperature(heater)}° » {self.target(heater)}"'
         )
         if self.pid_running:
-            hint = "Calibrating, keep away from the heater"
+            hint = "Calibrating, stay clear"
         elif self.pid_done:
-            hint = "Done. Save keeps the new PID"
+            hint = "Done. Save keeps new PID"
         else:
             hint = ""
         self.send(f'pid.thint.txt="{hint}"')

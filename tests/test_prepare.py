@@ -39,7 +39,7 @@ def test_load_without_macro():
     h = on_page(71, macros=[])
     h.press((SHARED, 1))
     assert h.gcodes == []
-    assert any("LOAD_FILAMENT macros" in c for c in h.sent)
+    assert any("No LOAD_FILAMENT macro" in c for c in h.sent)
 
 
 def test_unload_only_on_pause():

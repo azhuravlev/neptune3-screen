@@ -110,7 +110,7 @@ class Prepare(Dialog):
             chosen = length == self.extrude_length
             self.send(f"filament.bl{value - 20}.bco={BLUE if chosen else TILE}")
         if "LOAD_FILAMENT" not in self.all_macros:
-            hint = "Load/Unload need LOAD_FILAMENT macros"
+            hint = "No LOAD_FILAMENT macro"
         else:
             hint = f"Preset nozzle {self.filament_temp()}°"
         self.send(f'filament.thint.txt="{hint}"')
