@@ -2,15 +2,15 @@
 
 import logging
 
-from .core import AMBER, BLUE, KEY_NUMBER, RED, TILE, Handler
+from .core import AMBER, BLUE, KEY_NUMBER, RED, TILE, Handler, page_count, scroll
 from .dialog import DIALOG_PAGE, Button, Dialog
 from .moonraker import MoonrakerError
 from .protocol import Console
 
 log = logging.getLogger(__name__)
 
-KEY_MACRO = 0x4201  # страница macro: имя макроса текстом и кнопка «назад» (= 1)
-JOURNAL_PAGE, ERROR_PAGE = 67, 69
+JOURNAL_PAGE, ERROR_PAGE, MACRO_PAGE = 67, 69, 84
+MACRO_ROWS = 6
 JOURNAL_ROWS = 6
 MESSAGE_MAX = 300  # символов текста ошибки на странице error
 ICON_JOURNAL, ICON_WARNING = 267, 249  # значки строки состояния главной
@@ -55,15 +55,21 @@ class Messages(Dialog):
     prompt: dict | None = None  # собираемый action:prompt
 
     macro_back = "main"  # откуда открыт список макросов
-
-    def register(self) -> dict[int, Handler]:
-        return {KEY_MACRO: self.on_macro_back}
+    macro_top = 0  # первая показанная строка списка макросов
 
     def page_keys(self) -> dict[int, Handler]:
-        return {JOURNAL_PAGE: self.on_journal, ERROR_PAGE: self.on_error}
+        return {
+            JOURNAL_PAGE: self.on_journal,
+            ERROR_PAGE: self.on_error,
+            MACRO_PAGE: self.on_macro,
+        }
 
     def pages(self) -> dict:
-        return {JOURNAL_PAGE: self.show_journal, ERROR_PAGE: self.show_error}
+        return {
+            JOURNAL_PAGE: self.show_journal,
+            ERROR_PAGE: self.show_error,
+            MACRO_PAGE: self.show_macros,
+        }
 
     # Журнал
 
@@ -225,37 +231,51 @@ class Messages(Dialog):
         self.all_macros = set(names)
         self.macros = [n for n in names if not n.startswith("_")]
 
-    def show_macros(self) -> None:
-        """Список макросов страницы macro, строки через CR LF."""
-        self.send('macro.cb0.path=""')
-        for i, name in enumerate(self.macros):
-            sep = "\r\n" if i else ""
-            self.send(f'macro.cb0.path+="{sep}{name}"')
-
     def open_macros(self, back: str) -> None:
-        self.macro_back = back
+        self.macro_back, self.macro_top = back, 0
         self.send("page macro")
 
+    def show_macros(self) -> None:
+        if self.page_fresh:  # список меняется только листанием
+            self.render_macros()
+
+    def render_macros(self) -> None:
+        """Строки страницы macro: по MACRO_ROWS, с номером страницы."""
+        shown = self.macros[self.macro_top : self.macro_top + MACRO_ROWS]
+        for i in range(MACRO_ROWS):
+            name = f"  {shown[i]}" if i < len(shown) else ""
+            self.send(f'macro.tn{i}.txt="{name}"')
+        pages = max(page_count(len(self.macros), MACRO_ROWS), 1)
+        self.send(f'macro.tpage.txt="{self.macro_top // MACRO_ROWS + 1}/{pages}"')
+
+    def on_macro(self, value: int) -> bool:
+        """0 назад, 1..6 строка (подтверждение и запуск), 7/8 листание."""
+        if value == 0:
+            self.send(f"page {self.macro_back}")
+        elif 1 <= value <= MACRO_ROWS:
+            n = self.macro_top + value - 1
+            if n < len(self.macros):
+                name = self.macros[n]
+                self.ask(
+                    f"Run {name}?",
+                    "The macro runs in Klipper right away.",
+                    [Button("Run", BLUE, lambda: self.gcode(name)), Button("Cancel")],
+                )
+        elif value in (7, 8):
+            top = scroll(self.macro_top, len(self.macros), MACRO_ROWS, value == 8)
+            if top != self.macro_top:
+                self.macro_top = top
+                self.render_macros()
+        else:
+            return False
+        return True
+
     def on_console(self, event: Console) -> None:
-        """Текст с экрана: номер слоя с kbd_num или имя макроса со страницы macro."""
+        """Текст с экрана: только номер слоя с kbd_num, ввода G-кода нет."""
         if event.addr == KEY_NUMBER:
             self.on_number(event.text)
             return
-        if event.addr != KEY_MACRO:
-            log.info("unsupported console addr=0x%04X %r", event.addr, event.text)
-            return
-        # ввода G-кода с экрана нет: выполняется только макрос из списка Klipper
-        name = event.text.strip()
-        if name.upper() not in {m.upper() for m in self.all_macros}:
-            log.warning("macro page sent %r: not a macro, ignored", event.text)
-            return
-        self.gcode(name)
-
-    def on_macro_back(self, value: int) -> bool:
-        if value != 1:
-            return False
-        self.send(f"page {self.macro_back}")
-        return True
+        log.info("unsupported console addr=0x%04X %r", event.addr, event.text)
 
     # Вывод G-кода: RESPOND, ошибки и action:prompt
 

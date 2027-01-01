@@ -67,6 +67,18 @@ def display_name(filename: str) -> str:
     return truncate(name, NAME_MAX)
 
 
+def page_count(total: int, rows: int) -> int:
+    """Число страниц списка по rows строк."""
+    return (total + rows - 1) // rows
+
+
+def scroll(top: int, total: int, rows: int, down: bool) -> int:
+    """Первая строка после листания; на краю списка остаётся прежней."""
+    if down:
+        return top + rows if top + rows < total else top
+    return max(top - rows, 0)
+
+
 def service_version() -> str:
     try:
         return version("neptune3-screen")

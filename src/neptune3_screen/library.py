@@ -6,7 +6,16 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from .core import ACTIVE_PRINT, CAPTION, GREEN, RED, Handler, display_name
+from .core import (
+    ACTIVE_PRINT,
+    CAPTION,
+    GREEN,
+    RED,
+    Handler,
+    display_name,
+    page_count,
+    scroll,
+)
 from .printing import Printing, duration_text, png_colpic
 
 log = logging.getLogger(__name__)
@@ -52,10 +61,6 @@ def list_gcodes(folder: Path) -> list[dict]:
     return sorted(found, key=lambda f: f["modified"], reverse=True)
 
 
-def page_count(total: int) -> int:
-    return (total + ROWS - 1) // ROWS
-
-
 class Library(Printing):
     files: list[dict] = []  # noqa: RUF012 — заменяется целиком при загрузке
     files_top = 0
@@ -85,7 +90,7 @@ class Library(Printing):
     async def load_files(self) -> None:
         self.files = await asyncio.to_thread(list_gcodes, self.gcodes_dir)
         self.files_top = min(
-            self.files_top, max(page_count(len(self.files)) - 1, 0) * ROWS
+            self.files_top, max(page_count(len(self.files), ROWS) - 1, 0) * ROWS
         )
         await self.render_files()
 
@@ -107,7 +112,7 @@ class Library(Printing):
                 name = info = ""
             self.send(f'files.tn{i}.txt="{name}"')
             self.send(f'files.ti{i}.txt="{info}"')
-        pages = page_count(len(self.files))
+        pages = page_count(len(self.files), ROWS)
         self.send(f'files.tpage.txt="{self.files_top // ROWS + 1}/{pages}"')
         # миниатюры после текста строк и только для показанной страницы
         for i in range(ROWS):
@@ -142,16 +147,11 @@ class Library(Printing):
                 self.send(f'history.ti{i}.txt=""')
             self.send('history.tpage.txt=""')
 
-    def scroll(self, top: int, total: int, down: bool) -> int:
-        if down:
-            return top + ROWS if top + ROWS < total else top
-        return max(top - ROWS, 0)
-
     def on_files(self, value: int) -> bool:
         if value == 1:
             self.send("page main")
         elif value in (2, 3):
-            top = self.scroll(self.files_top, len(self.files), value == 3)
+            top = scroll(self.files_top, len(self.files), ROWS, value == 3)
             if top != self.files_top:
                 self.files_top = top
                 self.spawn(self.render_files())
@@ -258,7 +258,7 @@ class Library(Printing):
             self.send(f'history.ts{i}.txt="{status}"')
             self.send(f"history.ts{i}.pco={color}")
             self.send(f'history.ti{i}.txt="{info}"')
-        pages = page_count(len(self.history))
+        pages = page_count(len(self.history), ROWS)
         self.send(f'history.tpage.txt="{self.history_top // ROWS + 1}/{pages}"')
 
     def on_history(self, value: int) -> bool:
@@ -271,8 +271,8 @@ class Library(Printing):
                 if name and (self.gcodes_dir / name).is_file():
                     self.open_askprint(name)
         elif value in (7, 8):
-            self.history_top = self.scroll(
-                self.history_top, len(self.history), value == 8
+            self.history_top = scroll(
+                self.history_top, len(self.history), ROWS, value == 8
             )
             self.render_history()
         else:

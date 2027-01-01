@@ -5,6 +5,7 @@ import logging
 from fake_klippy import FakeKlippy
 from harness import Harness
 from neptune3_screen.__main__ import parse_args, run
+from neptune3_screen.protocol import Console
 from test_thumbs import orca_text
 
 HOMED = {
@@ -230,6 +231,13 @@ def test_filament_check_without_filament():
 # Пресеты
 
 
+def test_presets_page_shows_values():
+    h = Harness().boot()
+    h.press((0x4203, 32))  # tempset сообщила о показе
+    assert 'tempset.tv0.txt="200° / 60°"' in h.sent
+    assert 'tempset.tv4.txt="140° / 60°"' in h.sent  # LEVEL
+
+
 def test_edit_and_save_preset(tmp_path):
     h = Harness(tmp_path).boot()
     h.press((0x1032, 13))
@@ -282,14 +290,46 @@ def test_factory_reset_presets(tmp_path):
 # Список макросов
 
 
+MACROS = [f"gcode_macro M{i}" for i in range(8)] + ["gcode_macro _HIDDEN"]
+
+
 def test_macros_back_to_where_opened():
-    # «Назад» на macro — нажатие 0x4201 = 1, а не текст
     h = Harness().boot()
-    h.press((0x5001, 6), (0x4201, 1))
-    assert h.sent == ["page macro", "page main"]
+    h.press((0x5001, 6), (0x4203, 84), (0x5008, 0))
+    assert [c for c in h.sent if c.startswith("page ")] == ["page macro", "page main"]
     h.sent.clear()
-    h.press((0x4203, 11), (0x5008, 1), (0x4201, 1))
-    assert h.sent[-2:] == ["page macro", "page set"]
+    h.press((0x4203, 11), (0x5008, 1), (0x4203, 84), (0x5008, 0))
+    assert [c for c in h.sent if c.startswith("page ")] == ["page macro", "page set"]
+
+
+def test_macro_rows_and_paging():
+    h = Harness().boot()
+    h.screen.set_macros(MACROS)
+    h.press((0x5001, 6), (0x4203, 84))
+    assert 'macro.tn0.txt="  M0"' in h.sent
+    assert 'macro.tn5.txt="  M5"' in h.sent
+    assert 'macro.tpage.txt="1/2"' in h.sent
+    h.sent.clear()
+    h.press((0x5008, 8))  # Next
+    assert 'macro.tn0.txt="  M6"' in h.sent
+    assert 'macro.tn2.txt=""' in h.sent  # _HIDDEN не показан
+    assert 'macro.tpage.txt="2/2"' in h.sent
+
+
+def test_macro_runs_after_confirm():
+    h = Harness().boot()
+    h.screen.set_macros(MACROS)
+    h.press((0x5001, 6), (0x4203, 84), (0x5008, 2))
+    assert h.gcodes == []  # сначала «Run M1?»
+    h.press((0x4203, 12), (0x5004, 1))
+    assert h.gcodes == ["M1"]
+
+
+def test_macro_page_text_is_not_gcode():
+    # текст с адреса прежней консоли больше не выполняется
+    h = Harness().boot()
+    h.screen.on_console(Console(0x4201, "G28"))
+    assert h.gcodes == []
 
 
 # Неподдержанные нажатия и ошибки

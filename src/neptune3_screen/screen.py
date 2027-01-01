@@ -82,7 +82,6 @@ class Screen(
 
     def finish_boot(self) -> None:
         self.send("page main")
-        self.show_macros()
         self.booted = True
         self.check_warnings()
         if self.moonraker is not None:

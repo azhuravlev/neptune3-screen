@@ -136,31 +136,6 @@ def test_klipper_in_shutdown_at_start_shows_error(tmp_path):
     run_service(tmp_path, scenario, state="shutdown")
 
 
-def macro_frame(text: str) -> bytes:
-    """Текст со страницы macro: кадр 0x42 с адресом 0x4201."""
-    data = bytes([0x42, 0x42, 0x01, len(text)]) + text.encode()
-    return bytes([0x5A, 0xA5, len(data)]) + data
-
-
-def test_macro_from_list_runs(tmp_path):
-    async def scenario(fake):
-        await fake.wait_for(lambda: "page main" in fake.commands)
-        fake.touch(macro_frame("print_start"))  # регистр Klipper не важен
-        await fake.wait_for(lambda: fake.gcodes == ["print_start"])
-
-    run_service(tmp_path, scenario)
-
-
-def test_not_a_macro_ignored(tmp_path):
-    async def scenario(fake):
-        await fake.wait_for(lambda: "page main" in fake.commands)
-        fake.touch(macro_frame("G28"))  # ввода G-кода с экрана нет
-        fake.touch(macro_frame("PRINT_START"))
-        await fake.wait_for(lambda: fake.gcodes == ["PRINT_START"])
-
-    run_service(tmp_path, scenario)
-
-
 def test_macro_list(tmp_path):
     async def scenario(fake):
         fake.objects = [
@@ -169,15 +144,12 @@ def test_macro_list(tmp_path):
             "gcode_macro LOAD_FILAMENT",
             "gcode_macro _HELPER",
         ]
-        await fake.wait_for(
-            lambda: 'macro.cb0.path+="\r\nLOAD_FILAMENT"' in fake.commands
-        )
-        start = fake.commands.index('macro.cb0.path=""')
-        assert fake.commands[start : start + 3] == [
-            'macro.cb0.path=""',
-            'macro.cb0.path+="PRINT_START"',
-            'macro.cb0.path+="\r\nLOAD_FILAMENT"',
-        ]
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        fake.touch(bytes.fromhex("5aa50683420301 0054".replace(" ", "")))  # macro
+        await fake.wait_for(lambda: 'macro.tpage.txt="1/1"' in fake.commands)
+        assert 'macro.tn0.txt="  PRINT_START"' in fake.commands
+        assert 'macro.tn1.txt="  LOAD_FILAMENT"' in fake.commands
+        assert 'macro.tn2.txt=""' in fake.commands  # _HELPER скрыт
 
     run_service(tmp_path, scenario)
 
