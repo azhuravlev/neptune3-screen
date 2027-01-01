@@ -101,7 +101,7 @@ class Core:
     ) -> None:
         self.config = config or Config()
         self.moonraker = moonraker
-        # printer/restart, printer/firmware_restart, printer/emergency_stop
+        # методы API-сокета Klipper: gcode/restart, gcode/firmware_restart, emergency_stop
         if webhook is None:
             webhook = lambda method: log.warning("no webhook %s", method)
         self.webhook = webhook

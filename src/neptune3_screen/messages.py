@@ -181,9 +181,9 @@ class Messages(Dialog):
 
     def on_error(self, value: int) -> bool:
         if value == 1:
-            self.webhook("printer/restart")
+            self.webhook("gcode/restart")
         elif value == 2:
-            self.webhook("printer/firmware_restart")
+            self.webhook("gcode/firmware_restart")
         elif value == 3:
             self.ask(
                 "Reboot host?",
@@ -204,8 +204,8 @@ class Messages(Dialog):
         )
 
     def do_emergency_stop(self) -> None:
-        self.webhook("printer/emergency_stop")
-        self.show_shutdown("Emergency stop")
+        # страницу error откроет уход webhooks.state в shutdown, а не сама кнопка
+        self.webhook("emergency_stop")
 
     # Макросы и консоль (прошивка KlipperLCD)
 

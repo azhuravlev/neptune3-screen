@@ -4,6 +4,16 @@ import asyncio
 import base64
 import json
 
+# Методы API-сокета Klipper (klippy/webhooks.py), которыми пользуется сервис
+KLIPPY_ENDPOINTS = {
+    "emergency_stop",
+    "gcode/restart",
+    "gcode/firmware_restart",
+    "gcode/script",
+    "gcode/subscribe_output",
+    "serial_bridge/subscribe",
+}
+
 
 class FakeKlippy:
     def __init__(self, path: str, status: dict | None = None) -> None:
@@ -12,7 +22,7 @@ class FakeKlippy:
         self.status = status or {"webhooks": {"state": "ready"}}
         self.commands: list[str] = []
         self.gcodes: list[str] = []
-        self.webhooks: list[str] = []  # printer/restart и прочие вызовы без G-кода
+        self.webhooks: list[str] = []  # emergency_stop и перезапуски
         self.gcode_errors: set[str] = set()
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
@@ -103,6 +113,8 @@ class FakeKlippy:
             return {"bytes_sent": len(data)}
         if method == "gcode/script":
             self.gcodes.append(params["script"])
-        if method.startswith("printer/"):
+        if method in ("emergency_stop", "gcode/restart", "gcode/firmware_restart"):
             self.webhooks.append(method)
+        # имена Moonraker (printer/…) Klipper не знает: тест должен упасть
+        assert method in KLIPPY_ENDPOINTS, f"klippy has no endpoint {method}"
         return {}

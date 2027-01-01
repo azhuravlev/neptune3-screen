@@ -98,7 +98,7 @@ def test_shutdown_error_page_and_firmware_restart(tmp_path):
             lambda: 'error.thint.txt="check heater and thermistor"' in fake.commands
         )
         fake.touch(bytes.fromhex("5aa50683500801 0002".replace(" ", "")))
-        await fake.wait_for(lambda: fake.webhooks == ["printer/firmware_restart"])
+        await fake.wait_for(lambda: fake.webhooks == ["gcode/firmware_restart"])
         # Klipper перезапустился и закрыл соединение: экран загружается заново
         fake.state = "ready"
         fake.drop_clients()

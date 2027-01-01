@@ -119,7 +119,7 @@ def test_thermistor():
     assert 'error.thint.txt="check thermistor wiring"' in h.sent
     assert "vis b1,1" in h.sent and "vis b4,0" in h.sent
     h.press((SHARED, 2))
-    assert webhooks == ["printer/firmware_restart"]
+    assert webhooks == ["gcode/firmware_restart"]
 
 
 def test_nozzle_not_heating():
@@ -165,8 +165,9 @@ def test_emergency_stop():
     h.press((PAGE, 1), (0x5001, 12))
     assert webhooks == []  # без подтверждения не отправляется
     h.press((PAGE, 12), (DIALOG, 1))
-    assert webhooks == ["printer/emergency_stop"]
-    assert h.sent[-1] == "page error"
+    assert webhooks == ["emergency_stop"]
+    # error открывает только ответ Klipper: не прошла команда — экран не заперт
+    assert "page error" not in h.sent
 
 
 def test_emergency_stop_from_print_page():
