@@ -6,8 +6,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from .core import CAPTION, GREEN, RED, Handler, display_name
-from .moonraker import MoonrakerError
+from .core import ACTIVE_PRINT, CAPTION, GREEN, RED, Handler, display_name
 from .printing import Printing, duration_text, png_colpic
 
 log = logging.getLogger(__name__)
@@ -20,13 +19,9 @@ LIST_SIZE, LIST_COLORS = 52, 128
 TILE_RGB = (40, 46, 56)
 GCODE_SUFFIXES = (".gcode", ".g", ".gco")
 HISTORY_LIMIT = 10
-STATUS_COLORS = {
-    "completed": GREEN,
-    "cancelled": RED,
-    "error": RED,
-    "klippy_shutdown": RED,
-}
-UNAVAILABLE = "Moonraker unavailable"
+STATUS_COLORS = {"completed": GREEN, "cancelled": RED, "error": RED}
+# print_stats.state в конце печати -> статус задания в истории
+JOB_STATUS = {"complete": "completed", "cancelled": "cancelled", "error": "error"}
 
 
 def file_info(meta: dict, modified: float | None = None) -> str:
@@ -64,7 +59,6 @@ def page_count(total: int) -> int:
 class Library(Printing):
     files: list[dict] = []  # noqa: RUF012 — заменяется целиком при загрузке
     files_top = 0
-    history: list[dict] = []  # noqa: RUF012
     history_top = 0
     askprint_back = "files"
     list_gen = 0  # номер отрисовки: устаревшая задача миниатюр останавливается
@@ -174,15 +168,11 @@ class Library(Printing):
     # askprint
 
     def last_file(self) -> str:
-        """Print again: print_stats.filename, а после перезапуска Klipper — первое задание истории."""
-        name = super().last_file()
-        if name:
-            return name
-        for job in self.history[:1]:
-            name = job.get("filename", "")
-            if name and (self.gcodes_dir / name).is_file():
-                return name
-        return ""
+        """Print again: первое задание истории, а без истории — print_stats.filename."""
+        if not self.history:
+            return super().last_file()
+        name = self.history[0].get("filename", "")
+        return name if name and (self.gcodes_dir / name).is_file() else ""
 
     def open_last_file(self) -> None:
         last = self.last_file()
@@ -223,27 +213,26 @@ class Library(Printing):
 
     # История
 
+    def on_print_state(self, old: str, new: str) -> None:
+        if old in ACTIVE_PRINT and new in JOB_STATUS:
+            self.add_job(JOB_STATUS[new])
+        super().on_print_state(old, new)
+
+    def add_job(self, status: str) -> None:
+        """Задание в историю сервиса (новые первыми, HISTORY_LIMIT) и в файл состояния."""
+        job = {
+            "filename": self.get("print_stats", "filename", ""),
+            "status": status,
+            "print_duration": self.get("print_stats", "print_duration", 0.0),
+            "end_time": self.now().timestamp(),
+        }
+        self.history = [job, *self.history][:HISTORY_LIMIT]
+        self.save_state()
+
     def show_history(self) -> None:
-        if self.page_fresh:
-            self.spawn(self.load_history())
-
-    async def fetch_history(self) -> bool:
-        """История из Moonraker; при загрузке экрана — для Print again."""
-        if self.moonraker is None:
-            return False
-        try:
-            self.history = await self.moonraker.history(HISTORY_LIMIT)
-        except MoonrakerError as e:
-            log.info("history: %s", e)
-            return False
-        return True
-
-    async def load_history(self) -> None:
-        if not await self.fetch_history():
-            self.render_rows(HISTORY_PAGE, [UNAVAILABLE])
-            return
-        self.history_top = 0
-        self.render_history()
+        if self.page_fresh:  # история меняется только в конце печати
+            self.history_top = 0
+            self.render_history()
 
     def render_history(self) -> None:
         shown = self.history[self.history_top : self.history_top + ROWS]

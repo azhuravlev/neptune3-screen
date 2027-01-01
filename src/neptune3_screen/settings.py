@@ -42,9 +42,6 @@ class Settings(Dialog):
         self.presets = [list(p) for p in self.default_presets]
         self.save_state()
 
-    def save_state(self) -> None:
-        """Пресеты в файл состояния; делает Prepare."""
-
     def on_settings(self, value: int) -> bool:
         if value == 0:
             self.send("page main")

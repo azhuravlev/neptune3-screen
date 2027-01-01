@@ -292,18 +292,22 @@ class Prepare(Dialog):
         if not self.state_path or not self.state_path.exists():
             return
         try:
-            saved = json.loads(self.state_path.read_text())["presets"]
+            state = json.loads(self.state_path.read_text())
             # Файл мог быть записан версией с меньшим числом пресетов
-            for i, (nozzle, bed) in enumerate(saved[: len(self.presets)]):
+            for i, (nozzle, bed) in enumerate(state["presets"][: len(self.presets)]):
                 self.presets[i] = [int(nozzle), int(bed)]
+            # 0.3 истории не писал
+            self.history = [j for j in state.get("history", []) if isinstance(j, dict)]
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.warning("cannot read %s: %s", self.state_path, e)
 
     def save_state(self) -> None:
+        """Пресеты и история печатей в файл состояния."""
         if not self.state_path:
             return
+        state = {"presets": self.presets, "history": self.history}
         try:
-            self.state_path.write_text(json.dumps({"presets": self.presets}))
+            self.state_path.write_text(json.dumps(state))
         except OSError as e:
             log.warning("cannot write %s: %s", self.state_path, e)
 

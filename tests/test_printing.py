@@ -12,12 +12,8 @@ META = {
 
 
 class FakeMoonraker:
-    def __init__(self, jobs: list[dict] | None = None) -> None:
-        self.jobs = jobs or []
+    def __init__(self) -> None:
         self.calls: list[str] = []
-
-    async def history(self, limit: int = 20) -> list[dict]:
-        return self.jobs[:limit]
 
     async def server_info(self) -> dict:
         return {"warnings": []}

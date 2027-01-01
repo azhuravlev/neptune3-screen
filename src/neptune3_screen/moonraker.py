@@ -38,13 +38,6 @@ class Moonraker:
     async def request(self, method: str, path: str, **params) -> Any:
         return await asyncio.to_thread(self._request, method, path, params)
 
-    async def history(self, limit: int = 20) -> list[dict]:
-        """Последние печати, новые первыми: filename, status, end_time, print_duration."""
-        result = await self.request(
-            "GET", "/server/history/list", limit=limit, order="desc"
-        )
-        return result["jobs"]
-
     async def server_info(self) -> dict:
         """Состояние Moonraker: warnings, failed_components, версия."""
         return await self.request("GET", "/server/info")

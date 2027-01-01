@@ -86,7 +86,6 @@ class Screen(
         self.booted = True
         self.check_warnings()
         if self.moonraker is not None:
-            self.spawn(self.fetch_history())  # Print again после перезапуска Klipper
             self.spawn(self.fetch_moonraker_warnings())
         webhooks = self.status.get("webhooks", {})
         if webhooks.get("state", "ready") != "ready":

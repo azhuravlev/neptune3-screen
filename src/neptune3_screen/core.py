@@ -144,6 +144,7 @@ class Core:
         self.preset_select = 0
         self.axis_step = 1.0
         self.print_meta: dict = {}  # метаданные печатаемого файла (gcodemeta)
+        self.history: list[dict] = []  # последние печати, новые первыми
         # кэш метаданных файлов: имя -> (mtime, метаданные); read_metadata подменяют тесты
         self.file_meta: dict[str, tuple[int | None, dict]] = {}
         self.read_metadata: Callable[[Path], dict] = read_metadata
@@ -246,6 +247,9 @@ class Core:
 
     def emergency_stop(self) -> None:
         """E-stop с подтверждением; делает Messages."""
+
+    def save_state(self) -> None:
+        """Пресеты и история печатей в файл состояния; делает Prepare."""
 
     def journal_icon(self) -> int:
         """Значок журнала в строке состояния главной; делает Messages."""

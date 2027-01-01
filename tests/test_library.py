@@ -7,7 +7,6 @@ from harness import Harness
 from neptune3_screen.core import RED
 from neptune3_screen.printing import PREVIEW_COLORS, PREVIEW_SIZE, THUMB_BACKGROUND
 from neptune3_screen.thumbs import colpic, scaled_pixels
-from test_printing import FakeMoonraker
 from test_thumbs import make_png, thumb_block
 
 FILES = 0x5003
@@ -36,9 +35,9 @@ def colpic_of(size: int, rgba) -> str:
     return colpic(pixels, PREVIEW_SIZE, PREVIEW_SIZE, PREVIEW_COLORS)
 
 
-def files_page(tmp_path, moonraker=None) -> Harness:
+def files_page(tmp_path) -> Harness:
     (tmp_path / "gcodes").mkdir(exist_ok=True)
-    h = Harness(tmp_path, moonraker=moonraker).boot()
+    h = Harness(tmp_path).boot()
     h.press((0x5001, 4), (PAGE, 2))
     h.run_spawned()
     return h
@@ -127,29 +126,60 @@ def test_orca_png_in_header(tmp_path):
     assert colpic == colpic_of(300, (0, 255, 0, 255))
 
 
+def finish_print(h: Harness, name: str, state: str, duration: float) -> None:
+    h.screen.now = lambda: datetime.fromtimestamp(MODIFIED)
+    h.screen.update_status(
+        {"print_stats": {"state": "printing", "filename": name, "print_duration": 0}}
+    )
+    h.screen.update_status(
+        {"print_stats": {"state": state, "print_duration": duration}}
+    )
+    h.run_spawned()
+
+
 def test_night_print_cancelled(tmp_path):
-    jobs = [
-        {
-            "filename": "night.gcode",
-            "status": "cancelled",
-            "print_duration": 3 * 3600,
-            "end_time": MODIFIED,
-        }
-    ]
-    h = files_page(tmp_path, FakeMoonraker(jobs=jobs))
+    h = files_page(tmp_path)  # Moonraker нет
+    finish_print(h, "night.gcode", "cancelled", 3 * 3600)
     h.sent.clear()
     h.press((FILES, 15), (PAGE, 56))
-    h.run_spawned()
     assert 'history.tn1.txt="night"' in h.sent
     assert 'history.ts1.txt="cancelled"' in h.sent
     assert f"history.ts1.pco={RED}" in h.sent
     assert 'history.ti1.txt="3h 0m · 31 Dec"' in h.sent
 
 
+def test_history_survives_restart(tmp_path):
+    h = files_page(tmp_path)
+    finish_print(h, "a.gcode", "complete", 60)
+    finish_print(h, "b.gcode", "error", 120)
+    h = files_page(tmp_path)  # сервис перезапущен, тот же файл состояния
+    h.press((PAGE, 56))
+    assert 'history.tn1.txt="b"' in h.sent
+    assert 'history.ts1.txt="error"' in h.sent
+    assert 'history.tn2.txt="a"' in h.sent
+    assert 'history.ts2.txt="completed"' in h.sent
+
+
+def test_history_keeps_ten(tmp_path):
+    h = files_page(tmp_path)
+    for i in range(12):
+        finish_print(h, f"p{i}.gcode", "complete", 60)
+    assert len(h.screen.history) == 10
+    assert h.screen.history[0]["filename"] == "p11.gcode"
+
+
+def test_print_again_from_history(tmp_path):
+    gcode(tmp_path, "cube.gcode")
+    h = files_page(tmp_path)
+    finish_print(h, "cube.gcode", "complete", 60)
+    h = files_page(tmp_path)  # после перезапуска print_stats.filename пуст
+    assert h.screen.last_file() == "cube.gcode"
+
+
 def test_history_opens_existing_file(tmp_path):
-    jobs = [{"filename": "cube.gcode", "status": "completed", "print_duration": 60}]
-    h = files_page(tmp_path, FakeMoonraker(jobs=jobs))
-    (tmp_path / "gcodes" / "cube.gcode").write_text("G1\n")
+    h = files_page(tmp_path)
+    finish_print(h, "cube.gcode", "complete", 60)
+    gcode(tmp_path, "cube.gcode")
     h.press((PAGE, 56))
     h.run_spawned()
     h.press((SHARED, 1))
