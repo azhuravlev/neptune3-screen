@@ -23,6 +23,9 @@ HINTS = (
     ("ADC out of range", "check thermistor wiring"),
     ("Probe triggered prior to movement", "check the probe and its wiring"),
     ("No trigger on probe", "check the probe and its wiring"),
+    # E-stop с экрана и M112: дальше только FIRMWARE_RESTART
+    ("Shutdown due to webhooks request", "E-stop: press Firmware restart"),
+    ("Shutdown due to M112 command", "E-stop: press Firmware restart"),
 )
 GCODE_ERRORS = (
     "No trigger on",
@@ -199,7 +202,7 @@ class Messages(Dialog):
     def emergency_stop(self) -> None:
         self.ask(
             "Emergency stop?",
-            "Motors and heaters stop at once. Klipper needs a restart.",
+            "Motors and heaters stop at once. To go on, press Firmware restart.",
             [Button("E-stop", RED, self.do_emergency_stop), Button("Cancel")],
         )
 

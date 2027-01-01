@@ -168,6 +168,10 @@ def test_emergency_stop():
     assert webhooks == ["emergency_stop"]
     # error открывает только ответ Klipper: не прошла команда — экран не заперт
     assert "page error" not in h.sent
+    h.screen.update_status({"webhooks": {"state": "shutdown"}})
+    h.screen.show_shutdown("Shutdown due to webhooks request")
+    h.press((PAGE, 69))
+    assert 'error.thint.txt="E-stop: press Firmware restart"' in h.sent
 
 
 def test_emergency_stop_from_print_page():
