@@ -1,12 +1,38 @@
-"""Подготовка: преднагрев и пресеты, оси и homing (страницы pretemp, tempsetvalue, premove)."""
+"""Подготовка: раздел prepare, филамент, позиции, преднагрев и пресеты, оси.
+
+Страницы prepare, filament и positions — n3s-3 (общий адрес 0x5007);
+pretemp, tempsetvalue и premove сохраняют адреса Elegoo.
+"""
 
 import json
 import logging
 
-from .core import BED, NOZZLE, Core, Handler, clamp, swap_bytes
+from .core import (
+    ACTIVE_PRINT,
+    AMBER,
+    BED,
+    BLUE,
+    CAPTION,
+    DIM,
+    NOZZLE,
+    TEXT,
+    TILE,
+    Handler,
+    clamp,
+    swap_bytes,
+)
+from .dialog import Button, Dialog
 
 log = logging.getLogger(__name__)
 
+PREPARE_PAGE, FILAMENT_PAGE, POSITIONS_PAGE = 66, 71, 72
+PREPARE_PAGES = {1: "premove", 2: "pretemp", 3: "filament", 4: "positions"}
+FILAMENT_PRESETS = 4  # PLA, ABS, PETG, TPU
+LENGTHS = {21: 10, 22: 50, 23: 100}
+PURGE = 50
+EXTRUDE_FEED = 300  # мм/мин = 5 мм/с
+POSITION_FEED = 6000
+POSITION_ROWS = 6
 LEVEL_PRESET = 4
 UNIT_STEPS = {5: 1, 6: 5, 7: 10}
 AXIS_STEPS = {1: 0.1, 2: 1.0, 3: 10.0}
@@ -26,7 +52,143 @@ KEY_PRESET_NOZZLE = 0x2200
 KEY_PRESET_BED = 0x2201
 
 
-class Prepare(Core):
+class Prepare(Dialog):
+    filament_preset = 0
+    extrude_length = 10
+
+    def page_keys(self) -> dict[int, Handler]:
+        return {
+            PREPARE_PAGE: self.on_prepare,
+            FILAMENT_PAGE: self.on_filament,
+            POSITIONS_PAGE: self.on_positions,
+        }
+
+    def pages(self) -> dict:
+        return {FILAMENT_PAGE: self.show_filament, POSITIONS_PAGE: self.show_positions}
+
+    # Раздел prepare
+
+    def on_prepare(self, value: int) -> bool:
+        if value == 0:
+            self.send("page main")
+        elif value in PREPARE_PAGES:
+            if value == 1:  # premove открывается с шагом 1 мм, как из старого меню
+                self.axis_step = 1.0
+            self.send(f"page {PREPARE_PAGES[value]}")
+            if value == 1:
+                self.send("premove.unit_move.val=2")
+        elif value == 5:
+            self.gcode("G28")
+        elif value == 6:
+            if self.print_state() not in ACTIVE_PRINT:
+                self.gcode("M84")
+        else:
+            return False
+        return True
+
+    # Филамент: макросы хозяина и ручная экструзия
+
+    def filament_temp(self) -> int:
+        return self.presets[self.filament_preset][0]
+
+    def macro_allowed(self, name: str) -> bool:
+        """Load/Unload: макрос есть и печати нет или она на паузе."""
+        return name in self.all_macros and self.print_state() != "printing"
+
+    def show_filament(self) -> None:
+        nozzle = f"Nozzle {self.temperature(NOZZLE)}° » {self.target(NOZZLE)}"
+        self.send(f'filament.tnoz.txt="{nozzle}"')
+        for i in range(FILAMENT_PRESETS):
+            self.send(
+                f"filament.bp{i + 1}.bco={BLUE if i == self.filament_preset else TILE}"
+            )
+        for name, macro in (("bload", "LOAD_FILAMENT"), ("bunload", "UNLOAD_FILAMENT")):
+            self.send(
+                f"filament.{name}.pco={TEXT if self.macro_allowed(macro) else DIM}"
+            )
+        for value, length in LENGTHS.items():
+            chosen = length == self.extrude_length
+            self.send(f"filament.bl{value - 20}.bco={BLUE if chosen else TILE}")
+        if "LOAD_FILAMENT" not in self.all_macros:
+            hint = "Load/Unload need LOAD_FILAMENT macros"
+        else:
+            hint = f"Preset nozzle {self.filament_temp()}°"
+        self.send(f'filament.thint.txt="{hint}"')
+
+    def extrude(self, length: float) -> None:
+        if self.print_state() == "printing":
+            return
+        temp = self.filament_temp()
+        if self.temperature(NOZZLE) < self.min_extrude_temp:
+            self.ask(
+                "Nozzle is cold",
+                f"Extrusion needs at least {self.min_extrude_temp:g}°. Heat to {temp}°?",
+                [
+                    Button(
+                        f"Heat to {temp}°", AMBER, lambda: self.set_target(NOZZLE, temp)
+                    ),
+                    Button("Cancel"),
+                ],
+            )
+            return
+        self.gcode(f"M83\nG1 E{length:g} F{EXTRUDE_FEED}")
+
+    def on_filament(self, value: int) -> bool:
+        if value == 0:
+            self.send("page prepare")
+            return True
+        if 11 <= value < 11 + FILAMENT_PRESETS:
+            self.filament_preset = value - 11
+        elif value in (1, 2):
+            macro = "LOAD_FILAMENT" if value == 1 else "UNLOAD_FILAMENT"
+            if self.macro_allowed(macro):
+                self.gcode(f"{macro} TEMP={self.filament_temp()}")
+        elif value in LENGTHS:
+            self.extrude_length = LENGTHS[value]
+        elif value in (3, 4):
+            self.extrude(self.extrude_length if value == 3 else -self.extrude_length)
+        elif value == 5:
+            self.extrude(PURGE)
+        else:
+            return False
+        if self.page == FILAMENT_PAGE:  # диалог холодного сопла уже сменил страницу
+            self.show_filament()
+        return True
+
+    # Позиции из конфига
+
+    def position_names(self) -> list[str]:
+        return list(self.config.positions)[:POSITION_ROWS]
+
+    def show_positions(self) -> None:
+        names = self.position_names()
+        for i in range(POSITION_ROWS):
+            if i < len(names):
+                axes = self.config.positions[names[i]]
+                coords = " ".join(f"{a.upper()}{v:g}" for a, v in axes.items())
+                text = f" {names[i]}\\r {coords}"
+            else:
+                text = (
+                    " No positions.\\r Add [position name] to config"
+                    if not names and i == 0
+                    else ""
+                )
+            self.send(f'positions.b{i + 1}.txt="{text}"')
+            self.send(f"positions.b{i + 1}.pco={TEXT if names else CAPTION}")
+
+    def on_positions(self, value: int) -> bool:
+        if value == 0:
+            self.send("page prepare")
+            return True
+        if not 1 <= value <= POSITION_ROWS:
+            return False
+        names = self.position_names()
+        if value <= len(names) and self.print_state() not in ACTIVE_PRINT:
+            axes = self.config.positions[names[value - 1]]
+            move = " ".join(f"{a.upper()}{v:g}" for a, v in axes.items())
+            self.gcode(f"{self.home_first()}G90\nG1 {move} F{POSITION_FEED}")
+        return True
+
     def register(self) -> dict[int, Handler]:
         return {
             KEY_TEMP_SCREEN: self.on_temp_screen,
