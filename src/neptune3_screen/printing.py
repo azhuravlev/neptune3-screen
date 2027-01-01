@@ -111,7 +111,10 @@ class Printing(Dialog):
         height = self.print_meta.get("layer_height") or 0
         first = self.print_meta.get("first_layer_height") or height
         z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
-        if not height or z <= 0:
+        # print_duration идёт с первой экструзии: стартовый G-код с подъёмом
+        # сопла (Z 10 при прогреве) иначе дал бы последний слой, а он не убывает
+        printing = self.get("print_stats", "print_duration", 0) > 0
+        if not height or z <= 0 or not printing:
             return 0
         layer = max(math.ceil((z - first) / height - 1e-4) + 1, 1)
         total = self.total_layers()

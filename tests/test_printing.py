@@ -55,7 +55,14 @@ def printing(meta: dict | None = META, **status) -> Harness:
     h = Harness(moonraker=moonraker).boot()
     h.screen.now = lambda: datetime(2026, 12, 31, 14, 0)
     h.screen.update_status(
-        {"print_stats": {"state": "printing", "filename": "cube.gcode"}, **status}
+        {
+            "print_stats": {
+                "state": "printing",
+                "filename": "cube.gcode",
+                "print_duration": 60.0,  # экструзия уже идёт
+            },
+            **status,
+        }
     )
     h.run_spawned()
     h.press((0x4203, 19))
@@ -133,6 +140,16 @@ def test_next_layer():
     assert h.screen.layer == 10
     move_z(h, 2.2, 6.0)
     assert h.screen.layer == 11
+
+
+def test_no_layer_before_first_extrusion():
+    # стартовый G-код поднял сопло, экструзии ещё не было
+    h = printing(gcode_move={"gcode_position": [0.0, 0.0, 10.5, 0.0]})
+    h.screen.update_status({"print_stats": {"print_duration": 0.0}})
+    h.screen.refresh()
+    h.time = 2.5
+    h.screen.refresh()
+    assert h.screen.layer == 0
 
 
 def test_layer_never_goes_down():
