@@ -3,11 +3,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Профили карты
-Кнопка Profiles SHALL показывать список `bed_mesh.profiles` с отметкой активного. Выбранный профиль SHALL загружаться через `BED_MESH_PROFILE LOAD=<имя>`, удаляться через `BED_MESH_PROFILE REMOVE=<имя>` после подтверждения. Clear SHALL выполнять `BED_MESH_CLEAR`. После загрузки профиля экран SHALL оставаться на `mesh` и крупно (не меньше 24 px) показывать `<имя> loaded to printer`, пока страница открыта или не загружен другой профиль.
+Кнопка Profiles SHALL показывать список `bed_mesh.profiles` с отметкой активного. Выбранный профиль SHALL загружаться через `BED_MESH_PROFILE LOAD=<имя>`, удаляться через `BED_MESH_PROFILE REMOVE=<имя>` после подтверждения. Clear SHALL выполнять `BED_MESH_CLEAR`. После загрузки профиля экран SHALL оставаться на `mesh` и крупно (не меньше 24 px) зелёным показывать в строке профиля `<имя> loaded`, пока страница открыта или не загружен другой профиль.
 
 #### Scenario: Загрузить горячий профиль
 - **WHEN** в списке есть `default` и `default-hot`, выбран `default-hot`
-- **THEN** Klipper получает `BED_MESH_PROFILE LOAD=default-hot`, экран остаётся на `mesh` с картой `default-hot` и надписью `default-hot loaded to printer`
+- **THEN** Klipper получает `BED_MESH_PROFILE LOAD=default-hot`, экран остаётся на `mesh` с картой `default-hot` и зелёной надписью `default-hot loaded`
 
 ### Requirement: Снятие карты
 Calibrate SHALL предложить прогрев по пресету LEVEL или без прогрева. Прогрев SHALL выставлять цели без ожидания в G-коде, а сервис SHALL ждать их достижения сам, показывая страницу ожидания с текущими температурами и кнопкой Cancel. Cancel во время прогрева SHALL выполнять `TURN_OFF_HEATERS` и возвращать `mesh`; снятие карты тогда MUST NOT начинаться. После прогрева сервис SHALL выполнить `G28` и `BED_MESH_CALIBRATE` с параметрами из конфига; пока идёт снятие, Cancel SHALL быть скрыт, а страница ожидания — сообщать, что прервать можно только Emergency stop. После завершения карта SHALL отображаться, а Save SHALL предлагать сохранить её под именем текущего профиля или новым (`BED_MESH_PROFILE SAVE=<имя>`) и выполнить `SAVE_CONFIG` после подтверждения. Во время печати или паузы снятие карты и `SAVE_CONFIG` MUST NOT выполняться.
