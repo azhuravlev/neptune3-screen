@@ -44,7 +44,7 @@ def subscribe_objects(screen: Screen) -> dict[str, list[str]]:
             "gcode_position",
             "homing_origin",
         ],
-        "toolhead": ["position", "axis_minimum", "axis_maximum"],
+        "toolhead": ["position", "axis_minimum", "axis_maximum", "homed_axes"],
         screen.light: ["color_data"],
         screen.sensor: ["filament_detected", "enabled"],
     }
@@ -109,9 +109,11 @@ def parse_preset(text: str) -> tuple[int, int]:
     return nozzle, bed
 
 
-async def wait_ready(client: KlippyClient, retry_delay: float) -> None:
-    while (await client.request("info"))["state"] != "ready":
+async def wait_ready(client: KlippyClient, retry_delay: float) -> dict:
+    """info Klipper в ready или shutdown: в shutdown экран показывает error с перезапусками."""
+    while (info := await client.request("info"))["state"] not in ("ready", "shutdown"):
         await asyncio.sleep(retry_delay)
+    return info
 
 
 async def read_settings(client: KlippyClient) -> dict[str, dict]:
@@ -125,7 +127,7 @@ async def session(
     client: KlippyClient, bridge: str, retry_delay: float, screen_options: dict
 ) -> None:
     """Один сеанс от подключения до разрыва или выхода Klipper из ready."""
-    await wait_ready(client, retry_delay)
+    info = await wait_ready(client, retry_delay)
     commands: asyncio.Queue[str] = asyncio.Queue()
     tasks: set[asyncio.Task] = set()
 
@@ -143,6 +145,12 @@ async def session(
         else:
             done(None)
 
+    async def run_webhook(method: str) -> None:
+        try:
+            await client.request(method, {})
+        except KlippyError as e:
+            log.warning("%s failed: %s", method, e)
+
     def take_batch() -> bytes:
         batch = []
         while not commands.empty():
@@ -159,8 +167,10 @@ async def session(
         commands.put_nowait,
         lambda script, done: spawn(run_gcode(script, done)),
         spawn,
+        webhook=lambda method: spawn(run_webhook(method)),
         **screen_options,
     )
+    screen.klipper_version = info.get("software_version", "")
     screen.set_settings(await read_settings(client))
     screen.set_macros((await client.request("objects/list"))["objects"])
     result = await client.request(
@@ -185,11 +195,13 @@ async def session(
         while (msg := await client.notifications.get()) is not None:
             params = msg.get("params", {})
             if msg.get("method") == "status":
+                was_ready = screen.get("webhooks", "state", "ready") == "ready"
                 screen.update_status(params["status"])
                 webhooks = screen.status["webhooks"]
-                if webhooks.get("state") != "ready":
+                if was_ready and webhooks.get("state") != "ready":
+                    # сеанс продолжается: на error нажимают Restart/Firmware restart,
+                    # Klipper при перезапуске сам закроет соединение
                     screen.show_shutdown(webhooks.get("state_message", ""))
-                    break
             elif msg.get("method") == "screen":
                 for event in parser.feed(base64.b64decode(params["data"])):
                     if isinstance(event, Console):

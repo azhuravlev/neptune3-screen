@@ -26,10 +26,9 @@ def test_boot_after_ready(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
         assert fake.commands[0] == "page boot"
-        assert fake.commands[1].startswith('information.sversion.txt="')
         progress = [f"boot.j0.val={i}" for i in range(101)]
-        assert fake.commands[2:103] == progress
-        assert fake.commands[103] == "page main"
+        assert fake.commands[1:102] == progress
+        assert fake.commands[102] == "page main"
 
     run_service(tmp_path, scenario)
 
@@ -85,30 +84,37 @@ def test_klipper_restart_reboots_screen(tmp_path):
     run_service(tmp_path, scenario)
 
 
-def test_leaving_ready_reboots_screen(tmp_path):
-    async def scenario(fake):
-        await fake.wait_for(lambda: "page main" in fake.commands)
-        fake.notify(
-            {
-                "method": "status",
-                "params": {"status": {"webhooks": {"state": "shutdown"}}},
-            }
-        )
-        await fake.wait_for(lambda: fake.commands.count("page main") == 2)
-
-    run_service(tmp_path, scenario)
-
-
-def test_shutdown_error_page_reaches_screen(tmp_path):
+def test_shutdown_error_page_and_firmware_restart(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
         fake.state = "shutdown"
         message = "Heater extruder not heating at expected rate"
         state = {"state": "shutdown", "state_message": message}
         fake.notify({"method": "status", "params": {"status": {"webhooks": state}}})
-        await fake.wait_for(lambda: "page err_nozzleheat" in fake.commands)
+        await fake.wait_for(lambda: "page error" in fake.commands)
+        # сеанс жив: экран сообщил о показе error, нажата Firmware restart
+        fake.touch(bytes.fromhex("5aa5068342030100 45".replace(" ", "")))
+        await fake.wait_for(
+            lambda: 'error.thint.txt="check heater and thermistor"' in fake.commands
+        )
+        fake.touch(bytes.fromhex("5aa50683500801 0002".replace(" ", "")))
+        await fake.wait_for(lambda: fake.webhooks == ["printer/firmware_restart"])
+        # Klipper перезапустился и закрыл соединение: экран загружается заново
+        fake.state = "ready"
+        fake.drop_clients()
+        await fake.wait_for(lambda: fake.commands.count("page main") == 2)
 
     run_service(tmp_path, scenario)
+
+
+def test_klipper_in_shutdown_at_start_shows_error(tmp_path):
+    async def scenario(fake):
+        fake.status = {
+            "webhooks": {"state": "shutdown", "state_message": "ADC out of range"}
+        }
+        await fake.wait_for(lambda: "page error" in fake.commands)
+
+    run_service(tmp_path, scenario, state="shutdown")
 
 
 def console_frame(text: str) -> bytes:

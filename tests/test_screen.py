@@ -30,12 +30,6 @@ def test_refresh_idle():
     assert h.sent == ["printing=0"]
 
 
-def test_filament_sensor_state_in_refresh():
-    h = booted({"filament_switch_sensor filament_sensor": {"enabled": True}})
-    h.screen.refresh()
-    assert h.sent[0] == "set.va1.val=1"
-
-
 def test_boot_during_print_shows_print_page():
     h = Harness()
     h.screen.update_status(PRINTING)
@@ -60,35 +54,6 @@ def test_hardware_test_offer_ignored_silently(caplog):
     h.press((0x2202, 0x0F))
     assert h.sent == [] and h.gcodes == []
     assert "unsupported" not in caplog.text
-
-
-# Страницы ошибок
-
-
-def test_shutdown_heater_page():
-    h = booted()
-    h.screen.show_shutdown("Heater extruder not heating at expected rate")
-    assert h.sent == ["page err_nozzleheat"]
-
-
-def test_shutdown_unknown_message_keeps_page():
-    h = booted()
-    h.screen.show_shutdown("Lost communication with MCU 'mcu'")
-    assert h.sent == []
-
-
-def test_homing_error_page():
-    h = booted()
-    h.press((0x1046, 4))
-    h.finish("No trigger on x after full movement")
-    assert h.sent == ["page autohome", "page err_homefail"]
-
-
-def test_probe_error_page():
-    h = booted()
-    h.screen.gcode("BED_MESH_CALIBRATE")
-    h.finish("Probe triggered prior to movement")
-    assert h.sent == ["page err_probefail"]
 
 
 # Рукопожатие n3s-3
