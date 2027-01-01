@@ -136,43 +136,27 @@ def test_klipper_in_shutdown_at_start_shows_error(tmp_path):
     run_service(tmp_path, scenario, state="shutdown")
 
 
-def console_frame(text: str) -> bytes:
+def macro_frame(text: str) -> bytes:
+    """Текст со страницы macro: кадр 0x42 с адресом 0x4201."""
     data = bytes([0x42, 0x42, 0x01, len(text)]) + text.encode()
     return bytes([0x5A, 0xA5, len(data)]) + data
 
 
-def console_lines(fake) -> list[str]:
-    prefix = 'console.buf.txt="'
-    return [c[len(prefix) : -3] for c in fake.commands if c.startswith(prefix)]
-
-
-def test_console_command(tmp_path):
+def test_macro_from_list_runs(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
-        fake.touch(console_frame("G28"))
-        await fake.wait_for(lambda: fake.gcodes == ["G28"])
-        fake.gcode_output("// homing done")
-        fake.gcode_output("B:60.0 /60.0 T0:25.0 /0.0")  # температура в консоль не идёт
-        fake.gcode_output('echo: "ok"')
-        await fake.wait_for(lambda: len(console_lines(fake)) == 3)
-        assert console_lines(fake) == ["> G28", "< homing done", "< 'ok'"]
-        assert fake.commands[-2:] == [
-            "console.buf.txt+=console.slt0.txt",
-            "console.slt0.txt=console.buf.txt",
-        ]
+        fake.touch(macro_frame("print_start"))  # регистр Klipper не важен
+        await fake.wait_for(lambda: fake.gcodes == ["print_start"])
 
     run_service(tmp_path, scenario)
 
 
-def test_console_error(tmp_path):
+def test_not_a_macro_ignored(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)
-        fake.gcode_errors.add("FOO")
-        fake.touch(console_frame("FOO"))
-        await fake.wait_for(lambda: len(console_lines(fake)) == 2)
-        assert console_lines(fake) == ["> FOO", "< !! rejected"]
-        fake.touch(console_frame("M84"))  # сервис жив
-        await fake.wait_for(lambda: fake.gcodes[-1:] == ["M84"])
+        fake.touch(macro_frame("G28"))  # ввода G-кода с экрана нет
+        fake.touch(macro_frame("PRINT_START"))
+        await fake.wait_for(lambda: fake.gcodes == ["PRINT_START"])
 
     run_service(tmp_path, scenario)
 

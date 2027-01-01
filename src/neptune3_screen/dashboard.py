@@ -18,7 +18,7 @@ from .printing import png_colpic
 
 MAIN_PAGE = 1
 KEY_MAIN = 0x5001
-SECTIONS = {4: "files", 5: "prepare", 6: "macro", 7: "set", 14: "calib"}
+SECTIONS = {4: "files", 5: "prepare", 7: "set", 14: "calib"}
 FAVORITES = 4
 FAV_CHARS = 8  # столько символов 16 px влезает в кнопку макроса без переноса
 LIST_SIZE, LIST_COLORS = 52, 128
@@ -96,6 +96,8 @@ class Dashboard(Library):
             self.send("page pretemp")
         elif value in SECTIONS:
             self.send(f"page {SECTIONS[value]}")
+        elif value == 6:
+            self.open_macros("main")
         elif value == 8:
             self.open_last_file()
         elif value == 9:

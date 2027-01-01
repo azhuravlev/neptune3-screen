@@ -56,7 +56,7 @@ class Settings(Dialog):
         if value == 0:
             self.send("page main")
         elif value == 1:
-            self.send("page console")
+            self.open_macros("set")
         elif value == 2:
             self.send("page tempset")
         elif value == 3:

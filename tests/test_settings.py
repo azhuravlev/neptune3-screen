@@ -40,7 +40,7 @@ def test_settings_navigation():
     h = Harness().boot()
     h.press((PAGE, 11), (SHARED, 1), (PAGE, 11), (SHARED, 2), (PAGE, 11), (SHARED, 6))
     assert [c for c in h.sent if c.startswith("page ")] == [
-        "page console",
+        "page macro",
         "page tempset",
         "page about",
     ]

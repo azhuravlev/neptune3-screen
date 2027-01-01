@@ -279,20 +279,17 @@ def test_factory_reset_presets(tmp_path):
     assert json.loads((tmp_path / "state.json").read_text())["presets"][0] == [200, 60]
 
 
-# Консоль (прошивка KlipperLCD)
+# Список макросов
 
 
-def test_console_back_while_printing():
-    # «Назад» на консоли — нажатие 0x4201 = 1, а не текст
-    h = Harness().boot("printing")
-    h.press((0x4201, 1))
-    assert h.sent == ["page printpause"]
-
-
-def test_console_back_idle():
+def test_macros_back_to_where_opened():
+    # «Назад» на macro — нажатие 0x4201 = 1, а не текст
     h = Harness().boot()
-    h.press((0x4201, 1))
-    assert h.sent == ["page main"]
+    h.press((0x5001, 6), (0x4201, 1))
+    assert h.sent == ["page macro", "page main"]
+    h.sent.clear()
+    h.press((0x4203, 11), (0x5008, 1), (0x4201, 1))
+    assert h.sent[-2:] == ["page macro", "page set"]
 
 
 # Неподдержанные нажатия и ошибки

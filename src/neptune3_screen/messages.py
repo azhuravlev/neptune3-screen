@@ -1,15 +1,15 @@
-"""Сообщения: консоль и макросы, журнал, диалоги action:prompt, страница error, E-stop."""
+"""Сообщения: список макросов, журнал, диалоги action:prompt, страница error, E-stop."""
 
 import logging
 
-from .core import ACTIVE_PRINT, AMBER, BLUE, KEY_NUMBER, RED, TILE, Handler
+from .core import AMBER, BLUE, KEY_NUMBER, RED, TILE, Handler
 from .dialog import DIALOG_PAGE, Button, Dialog
 from .moonraker import MoonrakerError
 from .protocol import Console
 
 log = logging.getLogger(__name__)
 
-KEY_CONSOLE = 0x4201  # прошивка KlipperLCD: текст консоли и кнопка «назад»
+KEY_MACRO = 0x4201  # страница macro: имя макроса текстом и кнопка «назад» (= 1)
 JOURNAL_PAGE, ERROR_PAGE = 67, 69
 JOURNAL_ROWS = 6
 MESSAGE_MAX = 300  # символов текста ошибки на странице error
@@ -54,8 +54,10 @@ class Messages(Dialog):
     error_restart = True  # shutdown: кнопки перезапуска; ошибка G-кода: только OK
     prompt: dict | None = None  # собираемый action:prompt
 
+    macro_back = "main"  # откуда открыт список макросов
+
     def register(self) -> dict[int, Handler]:
-        return {KEY_CONSOLE: self.on_console_back}
+        return {KEY_MACRO: self.on_macro_back}
 
     def page_keys(self) -> dict[int, Handler]:
         return {JOURNAL_PAGE: self.on_journal, ERROR_PAGE: self.on_error}
@@ -215,7 +217,7 @@ class Messages(Dialog):
         # страницу error откроет уход webhooks.state в shutdown, а не сама кнопка
         self.webhook("emergency_stop")
 
-    # Макросы и консоль (прошивка KlipperLCD)
+    # Список макросов (страница macro)
 
     def set_macros(self, objects: list[str]) -> None:
         """Имена из objects/list: `gcode_macro <имя>`, служебные `_…` скрыты."""
@@ -230,31 +232,32 @@ class Messages(Dialog):
             sep = "\r\n" if i else ""
             self.send(f'macro.cb0.path+="{sep}{name}"')
 
-    def show_console(self, line: str) -> None:
-        """Новая строка консоли встаёт сверху, как у KlipperLCD."""
-        line = line.replace('"', "'").replace("\n", "\r\n")
-        self.send(f'console.buf.txt="{line}\r\n"')
-        self.send("console.buf.txt+=console.slt0.txt")
-        self.send("console.slt0.txt=console.buf.txt")
+    def open_macros(self, back: str) -> None:
+        self.macro_back = back
+        self.send("page macro")
 
     def on_console(self, event: Console) -> None:
+        """Текст с экрана: номер слоя с kbd_num или имя макроса со страницы macro."""
         if event.addr == KEY_NUMBER:
             self.on_number(event.text)
             return
-        if event.addr != KEY_CONSOLE:
+        if event.addr != KEY_MACRO:
             log.info("unsupported console addr=0x%04X %r", event.addr, event.text)
             return
-        self.show_console(f"> {event.text}")
-        self.gcode(event.text)
+        # ввода G-кода с экрана нет: выполняется только макрос из списка Klipper
+        name = event.text.strip()
+        if name.upper() not in {m.upper() for m in self.all_macros}:
+            log.warning("macro page sent %r: not a macro, ignored", event.text)
+            return
+        self.gcode(name)
 
-    def on_console_back(self, value: int) -> bool:
+    def on_macro_back(self, value: int) -> bool:
         if value != 1:
             return False
-        active = self.print_state() in ACTIVE_PRINT
-        self.send("page printpause" if active else "page main")
+        self.send(f"page {self.macro_back}")
         return True
 
-    # Вывод G-кода: консоль, RESPOND, ошибки и action:prompt
+    # Вывод G-кода: RESPOND, ошибки и action:prompt
 
     def on_gcode_output(self, response: str) -> None:
         """Ответ Klipper из gcode/subscribe_output; ошибки тоже приходят сюда (`!! …`)."""
@@ -268,9 +271,6 @@ class Messages(Dialog):
                 self.alert = line[3:]
             elif line.startswith(("echo: ", "// ")):
                 self.journal_add(line.split(" ", 1)[1])
-        # Многострочный ответ помечает "// " каждую строку
-        text = response.replace("// ", "").replace("echo: ", "")
-        self.show_console(f"< {text}")
 
     def on_prompt(self, line: str) -> None:
         command, _, arg = line.partition(" ")

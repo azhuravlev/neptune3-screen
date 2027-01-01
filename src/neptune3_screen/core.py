@@ -32,7 +32,7 @@ NOZZLE, BED = "extruder", "heater_bed"
 KEY_HARDWARE_TEST = 0x2202
 KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
-KEY_NUMBER = 0x4204  # число с kbd_num в режиме 1 (кадр 42, как консоль)
+KEY_NUMBER = 0x4204  # слой паузы с kbd_num: текстовый кадр 42
 INTERFACE = 2  # n3s-3; n3s-1/2 шлют 1, сток — ничего
 JOURNAL_SIZE = 30
 # Адреса нескольких страниц: нажатие разбирает раздел показанной страницы (page_keys)
@@ -255,6 +255,9 @@ class Core:
 
     def save_state(self) -> None:
         """Пресеты и история печатей в файл состояния; делает Prepare."""
+
+    def open_macros(self, back: str) -> None:
+        """Список макросов с возвратом на back; делает Messages."""
 
     def journal_icon(self) -> int:
         """Значок журнала в строке состояния главной; делает Messages."""
