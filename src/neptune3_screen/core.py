@@ -33,7 +33,9 @@ KEY_HARDWARE_TEST = 0x2202
 KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
 KEY_NUMBER = 0x4204  # слой паузы с kbd_num: текстовый кадр 42
-INTERFACE = 2  # n3s-3; n3s-1/2 шлют 1, сток — ничего
+# Нужная прошивка экрана и её рукопожатие 0x4202: n3s-4 шлёт 3, n3s-3 — 2,
+# n3s-1/2 — 1, сток — ничего. С меньшим интерфейсом сервис не работает.
+FIRMWARE, INTERFACE = "n3s-4", 3
 JOURNAL_SIZE = 30
 # Адреса нескольких страниц: нажатие разбирает раздел показанной страницы (page_keys)
 SHARED_KEYS = (0x5006, 0x5007, 0x5008)
@@ -151,7 +153,7 @@ class Core:
         self.status: dict[str, dict] = {}
         self.booted = False
         self.interface = 0  # из рукопожатия 0x4202
-        self.blocked = False  # загрузка кончилась без n3s-3, ждём рукопожатия 2
+        self.blocked = False  # загрузка кончилась без нужной прошивки, ждём рукопожатия
         self.page: int | None = None  # номер показанной страницы n3s-3
         self.page_fresh = False
         self.macros: list[str] = []  # без служебных `_…`
@@ -297,7 +299,9 @@ class Core:
     def on_touch(self, touch: Touch) -> None:
         addr, value = touch
         if self.interface < INTERFACE and addr != KEY_FIRMWARE:
-            log.info("touch addr=0x%04X ignored: screen firmware n3s-3 required", addr)
+            log.info(
+                "touch addr=0x%04X ignored: screen firmware %s required", addr, FIRMWARE
+            )
             return
         handler = self.handlers().get(addr)
         if handler is None or handler(value) is False:

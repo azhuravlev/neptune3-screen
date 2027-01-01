@@ -31,8 +31,9 @@ class FakeKlippy:
         self.method_errors: set[str] = set()  # методы, отвечающие ошибкой
         self.unknown: list[str] = []  # вызванные методы, которых у Klipper нет
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
-        # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
-        self.interface: int | None = 2
+        # как экран отвечает на page boot: 3 — n3s-4, 2 — n3s-3, 1 — n3s-1/2,
+        # None — сток молчит
+        self.interface: int | None = 3
         self.subscribed: dict[str, list[str]] = {}
         self.connections = 0
         self.writers: list[asyncio.StreamWriter] = []

@@ -4,7 +4,7 @@ from fake_klippy import FakeKlippy
 from neptune3_screen.__main__ import run
 
 
-def run_service(tmp_path, scenario, state="ready", interface=2):
+def run_service(tmp_path, scenario, state="ready", interface=3):
     async def main():
         fake = FakeKlippy(str(tmp_path / "k.sock"))
         fake.state = state
@@ -58,7 +58,7 @@ def test_stock_screen_stays_on_boot(tmp_path):
         await fake.wait_for(lambda: fake.commands[-1].startswith("boot.t0.txt="))
         # без рукопожатия 0x4202 на середине page boot повторяется
         assert fake.commands.count("page boot") == 2
-        assert fake.commands[-1] == 'boot.t0.txt="Screen firmware n3s-3 required"'
+        assert fake.commands[-1] == 'boot.t0.txt="Screen firmware n3s-4 required"'
         assert "page main" not in fake.commands
 
     run_service(tmp_path, scenario, interface=None)

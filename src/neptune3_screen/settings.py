@@ -2,11 +2,10 @@
 
 import socket
 
-from .core import RED, Handler, service_version
+from .core import FIRMWARE, RED, Handler, service_version
 from .dialog import Button, Dialog
 
 SET_PAGE, ABOUT_PAGE = 11, 70  # кнопки — общий адрес 0x5008
-FIRMWARE = "n3s-3"
 
 
 def host_address() -> str | None:

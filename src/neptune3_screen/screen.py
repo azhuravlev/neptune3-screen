@@ -11,6 +11,7 @@ from .calibration import Calibration
 from .core import (
     ACTIVE_PRINT,
     DEFAULT_PRESETS,
+    FIRMWARE,
     INTERFACE,
     GcodeDone,
     Handler,
@@ -30,7 +31,7 @@ __all__ = ["DEFAULT_PRESETS", "GcodeDone", "Screen", "display_name", "service_ve
 log = logging.getLogger(__name__)
 
 KEY_BED_LEVEL = 0x1044  # опросы страниц: pretemp (11) и сердцебиение boot (12)
-FIRMWARE_REQUIRED = "Screen firmware n3s-3 required"
+FIRMWARE_REQUIRED = f"Screen firmware {FIRMWARE} required"
 
 
 class Screen(
@@ -74,7 +75,9 @@ class Screen(
             self.send(f"boot.j0.val={percent}")
             await asyncio.sleep(self.boot_step_delay)
         if self.interface < INTERFACE:
-            log.warning("screen firmware n3s-3 required (interface %d)", self.interface)
+            log.warning(
+                "screen firmware %s required (interface %d)", FIRMWARE, self.interface
+            )
             self.send(f'boot.t0.txt="{FIRMWARE_REQUIRED}"')
             self.blocked = True
             return

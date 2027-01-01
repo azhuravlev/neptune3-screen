@@ -53,6 +53,7 @@ def test_qr(monkeypatch):
     h.press((PAGE, 70))
     assert f'about.tsvc.txt="Service {service_version()}"' in h.sent
     assert 'about.tklip.txt="Klipper v0.12.0-300"' in h.sent
+    assert 'about.tfw.txt="Screen n3s-4"' in h.sent
     assert 'about.tip.txt="192.168.8.191"' in h.sent
     assert 'about.qr.txt="http://192.168.8.191/"' in h.sent
     h.press((SHARED, 0))
