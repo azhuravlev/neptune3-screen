@@ -176,17 +176,9 @@ def _distance(a: int, b: int) -> int:
 def thumbnail(
     path: Path, mtime_ns: int, size: int, background: tuple[int, int, int], colors: int
 ) -> str | None:
-    """ColPic миниатюры файла или None; mtime_ns в ключе кэша сбрасывает его при изменении файла.
-
-    PNG из `.thumbs` Moonraker берётся целиком, у G-кода — из заголовка.
-    """
-    if path.suffix.lower() == ".png":
-        try:
-            png = path.read_bytes()
-        except OSError:
-            return None
-    else:
-        png = pick(png_thumbnails(path), size)
+    """ColPic PNG-миниатюры из заголовка G-кода или None; mtime_ns в ключе кэша
+    сбрасывает его при изменении файла."""
+    png = pick(png_thumbnails(path), size)
     if png is None:
         return None
     try:

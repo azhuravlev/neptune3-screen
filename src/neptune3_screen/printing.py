@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import math
-import os
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,7 +19,6 @@ from .core import (
 )
 from .dialog import Button, Dialog
 from .files import read_preview
-from .moonraker import MoonrakerError
 from .thumbs import thumbnail
 
 log = logging.getLogger(__name__)
@@ -207,36 +205,20 @@ class Printing(Dialog):
             self.spawn(self.load_meta(filename))
             self.spawn(self.preview(self.gcodes_dir / filename))
 
-    async def metadata(self, name: str, modified: float | None = None) -> dict:
-        """Метаданные Moonraker с кэшем; другое время изменения — запрос заново."""
-        cached = self.file_meta.get(name)
-        if cached is not None and (
-            modified is None or cached.get("modified") == modified
-        ):
-            return cached
-        if self.moonraker is None:
-            return {}
-        try:
-            meta = await self.moonraker.metadata(name)
-        except MoonrakerError as e:
-            log.info("metadata of %s: %s", name, e)
-            return {}
-        self.file_meta[name] = meta
-        return meta
+    async def metadata(self, name: str) -> dict:
+        """Метаданные из комментариев G-кода; кэш по (имя, mtime), диск — в потоке."""
+        return await asyncio.to_thread(self.cached_metadata, name)
 
-    def thumb_file(self, name: str, meta: dict, size: int | None) -> Path | None:
-        """PNG из `.thumbs`: наименьшая не меньше size, без size — наибольшая."""
-        thumbs = [t for t in meta.get("thumbnails") or [] if t.get("relative_path")]
-        if not thumbs:
-            return None
-        area = lambda t: t.get("width", 0) * t.get("height", 0)
-        big = [
-            t
-            for t in thumbs
-            if size and min(t.get("width", 0), t.get("height", 0)) >= size
-        ]
-        best = min(big, key=area) if big else max(thumbs, key=area)
-        return self.gcodes_dir / os.path.dirname(name) / best["relative_path"]
+    def cached_metadata(self, name: str) -> dict:
+        path = self.gcodes_dir / name
+        try:
+            mtime = path.stat().st_mtime_ns
+        except OSError:
+            mtime = None
+        cached = self.file_meta.get(name)
+        if cached is None or cached[0] != mtime:
+            cached = self.file_meta[name] = (mtime, self.read_metadata(path))
+        return cached[1]
 
     async def load_meta(self, filename: str) -> None:
         meta = await self.metadata(filename)
@@ -378,21 +360,9 @@ class Printing(Dialog):
             self.send(f"{cp}.aph=0")
 
     async def preview_colpic(self, path: Path) -> str | None:
-        """ColPic 160: PNG из метаданных Moonraker, `;simage:`, PNG в заголовке G-кода."""
-        try:
-            name = str(path.relative_to(self.gcodes_dir))
-        except ValueError:
-            name = path.name
-        thumb = self.thumb_file(name, await self.metadata(name), None)
-        if thumb is not None:
-            text = await asyncio.to_thread(
-                png_colpic, thumb, PREVIEW_SIZE, PREVIEW_COLORS
-            )
-            if text:
-                return text
-        return "".join(read_preview(path)) or await asyncio.to_thread(
-            png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS
-        )
+        """ColPic 160: наибольшая PNG в заголовке G-кода, иначе `;simage:`."""
+        text = await asyncio.to_thread(png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS)
+        return text or "".join(read_preview(path)) or None
 
     async def load_preview(self, path: Path) -> bool:
         """Миниатюра файла в глобальной printpause.va1; та же миниатюра повторно не шлётся."""

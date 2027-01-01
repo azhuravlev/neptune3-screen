@@ -2,7 +2,6 @@ from datetime import datetime
 
 from harness import Harness
 from neptune3_screen.core import BLUE
-from neptune3_screen.moonraker import MoonrakerError
 
 META = {
     "estimated_time": 2548,
@@ -13,28 +12,9 @@ META = {
 
 
 class FakeMoonraker:
-    def __init__(
-        self,
-        meta: dict | None = META,
-        files: list[dict] | None = None,
-        jobs: list[dict] | None = None,
-        metas: dict[str, dict] | None = None,
-    ) -> None:
-        self.meta = meta
-        self.metas = metas or {}
-        self.listing = files or []
+    def __init__(self, jobs: list[dict] | None = None) -> None:
         self.jobs = jobs or []
-        self.asked: list[str] = []
         self.calls: list[str] = []
-
-    async def metadata(self, filename: str) -> dict:
-        self.asked.append(filename)
-        if self.meta is None:
-            raise MoonrakerError("unavailable")
-        return self.metas.get(filename, self.meta)
-
-    async def files(self) -> list[dict]:
-        return self.listing
 
     async def history(self, limit: int = 20) -> list[dict]:
         return self.jobs[:limit]
@@ -49,10 +29,22 @@ class FakeMoonraker:
         self.calls.append("reboot")
 
 
+def fake_metadata(h: Harness, meta: dict) -> list[str]:
+    """Подменить чтение метаданных файла; вернуть список прочитанных имён."""
+    asked: list[str] = []
+
+    def read(path):
+        asked.append(path.name)
+        return dict(meta)
+
+    h.screen.read_metadata = read
+    return asked
+
+
 def printing(meta: dict | None = META, **status) -> Harness:
     """Печать cube.gcode началась после загрузки; метаданные взяты, страница печати видна."""
-    moonraker = FakeMoonraker(meta)
-    h = Harness(moonraker=moonraker).boot()
+    h = Harness().boot()
+    fake_metadata(h, meta or {})
     h.screen.now = lambda: datetime(2026, 12, 31, 14, 0)
     h.screen.update_status(
         {
@@ -174,8 +166,8 @@ def test_print_data_not_sent_elsewhere():
 
 
 def test_print_started_from_mainsail():
-    moonraker = FakeMoonraker()
-    h = Harness(moonraker=moonraker).boot()
+    h = Harness().boot()
+    asked = fake_metadata(h, META)
     h.screen.update_status(
         {"print_stats": {"state": "printing", "filename": 'cube "v2".gcode'}}
     )
@@ -186,11 +178,11 @@ def test_print_started_from_mainsail():
     ]
     h.sent.clear()
     h.run_spawned()
-    assert moonraker.asked == ['cube "v2".gcode']
+    assert asked == ['cube "v2".gcode']
     assert h.sent[-2:] == ["printpause.cp0.close()", "printpause.cp0.aph=0"]
 
 
-def test_moonraker_unavailable_uses_progress():
+def test_no_slicer_time_uses_progress():
     h = printing(
         meta=None,
         print_stats={

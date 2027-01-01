@@ -133,6 +133,16 @@ def test_colpic_reduces_palette():
     ] * 10 + [near]
 
 
+def thumb_block(size, rgba=(255, 0, 0, 255)):
+    """Строки одной PNG-миниатюры Orca size×size, залитой цветом rgba."""
+    b64 = base64.b64encode(make_png(size, size, [rgba] * size * size)).decode()
+    return [
+        f"; thumbnail begin {size}x{size} {len(b64)}",
+        *(f"; {b64[i : i + 78]}" for i in range(0, len(b64), 78)),
+        "; thumbnail end",
+    ]
+
+
 def orca_text(sizes):
     """G-код OrcaSlicer с красными PNG-миниатюрами заданных размеров."""
     lines = [
@@ -142,12 +152,7 @@ def orca_text(sizes):
         "; THUMBNAIL_BLOCK_START",
     ]
     for size in sizes:
-        b64 = base64.b64encode(
-            make_png(size, size, [(255, 0, 0, 255)] * size * size)
-        ).decode()
-        lines.append(f"; thumbnail begin {size}x{size} {len(b64)}")
-        lines += [f"; {b64[i : i + 78]}" for i in range(0, len(b64), 78)]
-        lines.append("; thumbnail end")
+        lines += thumb_block(size)
     lines += [
         "; THUMBNAIL_BLOCK_END",
         "G28",

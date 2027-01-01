@@ -38,14 +38,6 @@ class Moonraker:
     async def request(self, method: str, path: str, **params) -> Any:
         return await asyncio.to_thread(self._request, method, path, params)
 
-    async def files(self) -> list[dict]:
-        """Файлы в gcodes: path, modified, size."""
-        return await self.request("GET", "/server/files/list", root="gcodes")
-
-    async def metadata(self, filename: str) -> dict:
-        """Время, вес, слои и миниатюры файла (`thumbnails`: width, height, relative_path)."""
-        return await self.request("GET", "/server/files/metadata", filename=filename)
-
     async def history(self, limit: int = 20) -> list[dict]:
         """Последние печати, новые первыми: filename, status, end_time, print_duration."""
         result = await self.request(

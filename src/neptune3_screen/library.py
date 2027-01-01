@@ -1,8 +1,10 @@
-"""Файлы, askprint и история: данные Moonraker, по 5 строк на странице экрана."""
+"""Файлы, askprint и история: каталог G-кодов хоста, по 5 строк на странице экрана."""
 
 import asyncio
 import logging
+import os
 from datetime import datetime
+from pathlib import Path
 
 from .core import CAPTION, GREEN, RED, Handler, display_name
 from .moonraker import MoonrakerError
@@ -40,6 +42,21 @@ def file_info(meta: dict, modified: float | None = None) -> str:
     return " · ".join(parts)
 
 
+def list_gcodes(folder: Path) -> list[dict]:
+    """G-код в корне каталога, новые первыми: path, modified."""
+    try:
+        with os.scandir(folder) as entries:
+            found = [
+                {"path": e.name, "modified": e.stat().st_mtime}
+                for e in entries
+                if e.is_file() and e.name.lower().endswith(GCODE_SUFFIXES)
+            ]
+    except OSError as e:
+        log.info("files: %s", e)
+        return []
+    return sorted(found, key=lambda f: f["modified"], reverse=True)
+
+
 def page_count(total: int) -> int:
     return (total + ROWS - 1) // ROWS
 
@@ -72,25 +89,7 @@ class Library(Printing):
             self.spawn(self.load_files())
 
     async def load_files(self) -> None:
-        if self.moonraker is None:
-            self.files = []
-            self.render_rows(FILES_PAGE, [UNAVAILABLE])
-            return
-        try:
-            listing = await self.moonraker.files()
-        except MoonrakerError as e:
-            log.info("files: %s", e)
-            self.render_rows(FILES_PAGE, [UNAVAILABLE])
-            return
-        self.files = sorted(
-            (
-                f
-                for f in listing
-                if "/" not in f["path"] and f["path"].lower().endswith(GCODE_SUFFIXES)
-            ),
-            key=lambda f: f.get("modified", 0),
-            reverse=True,
-        )
+        self.files = await asyncio.to_thread(list_gcodes, self.gcodes_dir)
         self.files_top = min(
             self.files_top, max(page_count(len(self.files)) - 1, 0) * ROWS
         )
@@ -103,7 +102,7 @@ class Library(Printing):
         if not shown:
             self.render_rows(FILES_PAGE, ["No files"])
             return
-        metas = [await self.metadata(f["path"], f.get("modified")) for f in shown]
+        metas = await asyncio.gather(*(self.metadata(f["path"]) for f in shown))
         if gen != self.list_gen or self.page != FILES_PAGE:
             return
         for i in range(ROWS):
@@ -120,11 +119,13 @@ class Library(Printing):
         for i in range(ROWS):
             text = None
             if i < len(shown):
-                thumb = self.thumb_file(shown[i]["path"], metas[i], LIST_SIZE)
-                if thumb is not None:
-                    text = await asyncio.to_thread(
-                        png_colpic, thumb, LIST_SIZE, LIST_COLORS, TILE_RGB
-                    )
+                text = await asyncio.to_thread(
+                    png_colpic,
+                    self.gcodes_dir / shown[i]["path"],
+                    LIST_SIZE,
+                    LIST_COLORS,
+                    TILE_RGB,
+                )
             if gen != self.list_gen or self.page != FILES_PAGE:
                 return
             if text:

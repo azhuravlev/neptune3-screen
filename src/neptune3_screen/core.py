@@ -16,6 +16,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from .config import Config
+from .gcodemeta import read_metadata
 from .moonraker import Moonraker
 from .protocol import Touch
 
@@ -142,8 +143,10 @@ class Core:
         self.unit = 10  # шаг температуры
         self.preset_select = 0
         self.axis_step = 1.0
-        self.print_meta: dict = {}  # метаданные печатаемого файла из Moonraker
-        self.file_meta: dict[str, dict] = {}  # кэш метаданных файлов по имени
+        self.print_meta: dict = {}  # метаданные печатаемого файла (gcodemeta)
+        # кэш метаданных файлов: имя -> (mtime, метаданные); read_metadata подменяют тесты
+        self.file_meta: dict[str, tuple[int | None, dict]] = {}
+        self.read_metadata: Callable[[Path], dict] = read_metadata
         self.layer = 0  # принятый номер слоя текущей печати
         self.layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
         self.pause_layer = 0  # пауза на этом слое; 0 — не задана
