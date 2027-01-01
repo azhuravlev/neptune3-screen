@@ -259,7 +259,8 @@ class Core:
         return "xyz" in self.get("toolhead", "homed_axes", "")
 
     def home_first(self) -> str:
-        """`G28\\n`, если оси не в home: префикс для скриптов калибровки и позиций."""
+        """`G28\\n`, если оси не в home: префикс для перемещений (позиции);
+        калибровки, опускающие сопло к столу, делают G28 всегда (homed_script)."""
         return "" if self.homed() else "G28\n"
 
     def set_target(self, heater: str, value: float) -> None:

@@ -23,6 +23,8 @@ LEVEL_PRESET = 4
 ZPROBE_STEPS = (0.01, 0.1, 1.0)
 PID_STEP = 5
 PID_DEFAULTS = {NOZZLE: 210, BED: 60}
+HEAT_TOLERANCE = 2  # °C: прогрев перед картой считается законченным
+PROBING_TEXT = "Probing mesh...\\rOnly E-stop can stop it"
 NOT_WHILE_PRINTING = "Not available while printing"
 SAVE_CONFIG_NOTE = "SAVE_CONFIG restarts Klipper."
 INCLUDE_HINT = "Add [include neptune3-screen.cfg]\\rto printer.cfg for Measure"
@@ -48,6 +50,12 @@ def scale_color(t: float) -> int:
     )
 
 
+def homed_script(command: str) -> str:
+    """Команда, опускающая сопло к столу, всегда после G28: homed_axes «xyz»
+    не гарантирует верного Z (сопло продавливало стол на Z-offset)."""
+    return f"G28\n{command}"
+
+
 def turn_minutes(adjust: str) -> int:
     """`CW 00:15` / `00:15` (обороты:минуты) -> минуты."""
     try:
@@ -62,6 +70,8 @@ class Calibration(Dialog):
     mesh_drawn: list | None = (
         None  # нарисованная карта: перерисовка только при изменении
     )
+    mesh_loaded = ""  # профиль, загруженный с экрана, пока открыта mesh
+    mesh_heating = False  # прогрев перед картой: сервис ждёт температур сам
     zprobe_step = 1
     screws_manual = False
     screw_index = 0
@@ -77,6 +87,7 @@ class Calibration(Dialog):
             ZPROBE_PAGE: self.on_zprobe,
             SCREWS_PAGE: self.on_screws,
             PID_PAGE: self.on_pid,
+            WAIT_PAGE: self.on_wait,
         }
 
     def pages(self) -> dict:
@@ -102,8 +113,40 @@ class Calibration(Dialog):
         self.wait_text = text
         self.send("page wait")
 
+    def on_status(self, changed: dict[str, dict]) -> None:
+        """Прогрев перед картой идёт по статусу Klipper, какая бы страница ни была."""
+        super().on_status(changed)
+        if not self.mesh_heating:
+            return
+        if (
+            self.get("webhooks", "state", "ready") != "ready"
+            or self.print_state() in ACTIVE_PRINT
+        ):
+            self.mesh_heating = False  # shutdown или печать: карту уже не снимаем
+        elif self.heated():
+            self.probe_mesh()
+
     def show_wait(self) -> None:
-        self.send(f'wait.t1.txt="{self.wait_text}"')
+        """Текст ожидания; при прогреве перед картой — ещё температуры и Cancel."""
+        if self.page_fresh:
+            self.send(f'wait.t1.txt="{self.wait_text}"')
+        if self.page_fresh or self.mesh_heating:
+            temps = (
+                " · ".join(
+                    f"{self.temperature(h)}/{self.target(h)}°" for h in (NOZZLE, BED)
+                )
+                if self.mesh_heating
+                else ""
+            )
+            self.send(f'wait.ttemp.txt="{temps}"')
+            self.send(f"vis bcancel,{int(self.mesh_heating)}")
+
+    def on_wait(self, value: int) -> bool:
+        if value != 1:
+            return False
+        if self.mesh_heating:
+            self.cancel_mesh_heat()
+        return True
 
     def save_config(self, title: str) -> None:
         self.ask(
@@ -130,6 +173,9 @@ class Calibration(Dialog):
         return matrix if matrix and matrix[0] else []
 
     def show_mesh(self) -> None:
+        if self.page_fresh:
+            loaded = f"{self.mesh_loaded} loaded to printer" if self.mesh_loaded else ""
+            self.send(f'mesh.tloaded.txt="{loaded}"')
         matrix = self.mesh_matrix()
         if not self.page_fresh and matrix == self.mesh_drawn:
             return
@@ -182,13 +228,16 @@ class Calibration(Dialog):
             name,
             "Load this mesh or remove the profile.",
             [
-                Button(
-                    "Load", GREEN, lambda: self.gcode(f"BED_MESH_PROFILE LOAD={name}")
-                ),
+                Button("Load", GREEN, lambda: self.load_profile(name)),
                 Button("Remove", RED, lambda: self.remove_profile(name)),
                 Button("Cancel"),
             ],
         )
+
+    def load_profile(self, name: str) -> None:
+        """Загрузить профиль; mesh остаётся открытой и крупно подтверждает загрузку."""
+        self.mesh_loaded = name
+        self.gcode(f"BED_MESH_PROFILE LOAD={name}")
 
     def remove_profile(self, name: str) -> None:
         self.ask(
@@ -217,16 +266,32 @@ class Calibration(Dialog):
         )
 
     def run_mesh(self, heat: bool) -> None:
-        script = ""
-        if heat:
-            nozzle, bed = self.presets[LEVEL_PRESET]
-            self.set_target(NOZZLE, nozzle)
-            self.set_target(BED, bed)
-            script = f"M190 S{bed}\nM109 S{nozzle}\n"
-        self.wait("Probing mesh...")
+        """Прогрев без M190/M109: они держат очередь G-кода, и отменить их нельзя."""
+        if not heat:
+            self.probe_mesh()
+            return
+        nozzle, bed = self.presets[LEVEL_PRESET]
+        self.set_target(NOZZLE, nozzle)
+        self.set_target(BED, bed)
+        self.mesh_heating = True
+        self.wait("Heating for mesh...")
+
+    def heated(self) -> bool:
+        return all(
+            abs(self.temperature(h) - self.target(h)) <= HEAT_TOLERANCE
+            for h in (NOZZLE, BED)
+        )
+
+    def cancel_mesh_heat(self) -> None:
+        self.mesh_heating = False
+        self.gcode("TURN_OFF_HEATERS")
+        self.send("page mesh")
+
+    def probe_mesh(self) -> None:
+        self.mesh_heating = False
+        self.wait(PROBING_TEXT)
         self.gcode(
-            f"{script}{self.home_first()}BED_MESH_CALIBRATE",
-            then=lambda: self.send("page mesh"),
+            homed_script("BED_MESH_CALIBRATE"), then=lambda: self.send("page mesh")
         )
 
     def mesh_save(self) -> None:
@@ -251,6 +316,7 @@ class Calibration(Dialog):
 
     def on_mesh(self, value: int) -> bool:
         if value == 0:
+            self.mesh_loaded = ""  # надпись о загрузке живёт, пока открыта mesh
             self.send("page calib")
         elif value == 1:
             self.mesh_profiles()
@@ -290,9 +356,7 @@ class Calibration(Dialog):
             return True
         if value == 1:
             if not self.busy():
-                # G28 всегда, как Mainsail: homed_axes «xyz» не значит, что Z
-                # ещё верен, и без home сопло упиралось в стол
-                self.gcode("G28\nPROBE_CALIBRATE")
+                self.gcode(homed_script("PROBE_CALIBRATE"))
         elif 7 <= value <= 9:
             self.zprobe_step = value - 7
         elif value in (10, 11):
@@ -377,14 +441,14 @@ class Calibration(Dialog):
             if not self.busy():
                 self.wait("Measuring screws...")
                 self.gcode(
-                    f"{self.home_first()}SCREWS_TILT_CALCULATE",
+                    homed_script("SCREWS_TILT_CALCULATE"),
                     then=lambda: self.send("page screws"),
                 )
             return True
         if value == 2:
             if self.busy() or not self.bed_screws:
                 return True
-            self.gcode(f"{self.home_first()}BED_SCREWS_ADJUST")
+            self.gcode(homed_script("BED_SCREWS_ADJUST"))
             self.screws_manual, self.screw_index, self.screws_adjusted = True, 0, False
         elif value in (3, 4) and self.screws_manual:
             self.gcode("ADJUSTED" if value == 3 else "ACCEPT")

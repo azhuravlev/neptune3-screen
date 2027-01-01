@@ -49,3 +49,10 @@ Measure SHALL выполнять `G28` и `SCREWS_TILT_CALCULATE` и показ�
 #### Scenario: Секции нет
 - **WHEN** в Klipper нет `screws_tilt_adjust` и нажата Measure
 - **THEN** экран показывает подсказку про `[include neptune3-screen.cfg]`, Klipper ничего не получает
+
+### Requirement: Ручная регулировка винтов
+Manual на странице `screws` SHALL запускать `G28` и `BED_SCREWS_ADJUST` и показывать имя текущего винта из `[bed_screws]` с кнопками Adjusted, Accept и Abort (`ADJUSTED`, `ACCEPT`, `ABORT`).
+
+#### Scenario: Проход по бумажке
+- **WHEN** нажата Manual, затем Accept на каждом винте
+- **THEN** Klipper получает `G28` и `BED_SCREWS_ADJUST` и по `ACCEPT` на каждый винт, экран показывает имя следующего винта

@@ -57,8 +57,9 @@ class Dialog(Core):
                 self.send(f"vis {name},0")
 
     def close_dialog(self) -> None:
+        # dialog_back не сбрасывается: кнопка может сразу открыть следующий
+        # диалог, пока экран ещё на dialog, и он должен вернуть туда же
         back = self.dialog_back
-        self.dialog_back = None
         self.send(f"page {back}" if back is not None else "page main")
 
     def on_dialog(self, value: int) -> bool:

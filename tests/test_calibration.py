@@ -58,9 +58,11 @@ def test_load_hot_profile():
     h.press((DIALOG, 2))  # default-hot
     confirm(h, 1)  # Load
     assert h.gcodes == ["BED_MESH_PROFILE LOAD=default-hot"]
+    assert h.sent[-1] == "page 61"  # остаёмся на mesh, а не уходим на главную
     hot = [[v + 0.1 for v in row] for row in MESH_6]
     h.sent.clear()
     h.press((PAGE, 61))
+    assert 'mesh.tloaded.txt="default-hot loaded to printer"' in h.sent
     h.screen.update_status(
         {"bed_mesh": {"profile_name": "default-hot", "probed_matrix": hot}}
     )
@@ -70,19 +72,34 @@ def test_load_hot_profile():
     assert 'mesh.tprof.txt="default-hot"' in h.sent
 
 
-def test_calibrate_and_save():
+def heat_for_mesh() -> Harness:
+    """Calibrate → Heat 140°/60°, экран показал wait; температуры ещё низкие."""
     h = on_page(61, bed_mesh={"profile_name": "default", "probed_matrix": MESH_6})
-    h.screen.update_status({"toolhead": {"homed_axes": ""}})
     h.press((SHARED, 2))
     confirm(h, 1)  # Heat 140°/60°
     assert h.gcodes == [
         "SET_HEATER_TEMPERATURE HEATER=extruder TARGET=140",
         "SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60",
-        "M190 S60\nM109 S140\nG28\nBED_MESH_CALIBRATE",
-    ]
+    ]  # без M190/M109: их не отменить
     assert h.sent[-1] == "page wait"
+    h.sent.clear()
     h.press((PAGE, 27))
-    assert h.sent[-1] == 'wait.t1.txt="Probing mesh..."'
+    assert 'wait.ttemp.txt="25/140° · 24/60°"' in h.sent
+    assert "vis bcancel,1" in h.sent
+    return h
+
+
+def test_calibrate_and_save():
+    h = heat_for_mesh()
+    h.screen.update_status(
+        {"extruder": {"temperature": 139.0}, "heater_bed": {"temperature": 60.4}}
+    )
+    h.screen.show_page()  # плановое обновление: температуры достигнуты
+    assert h.gcodes[-1] == "G28\nBED_MESH_CALIBRATE"  # G28, хотя оси в home
+    h.sent.clear()
+    h.press((PAGE, 27))
+    assert 'wait.t1.txt="Probing mesh...\\rOnly E-stop can stop it"' in h.sent
+    assert "vis bcancel,0" in h.sent
     h.finish()
     assert h.sent[-1] == "page mesh"
     h.press((PAGE, 61), (SHARED, 4))
@@ -90,6 +107,18 @@ def test_calibrate_and_save():
     assert h.gcodes[-1] == "BED_MESH_PROFILE SAVE=default"
     h.finish()
     assert h.gcodes[-1] == "SAVE_CONFIG"
+
+
+def test_cancel_while_heating():
+    h = heat_for_mesh()
+    h.press((SHARED, 1))  # Cancel на wait
+    assert h.gcodes[-1] == "TURN_OFF_HEATERS"
+    assert h.sent[-1] == "page mesh"
+    h.screen.update_status(
+        {"extruder": {"temperature": 140.0}, "heater_bed": {"temperature": 60.0}}
+    )
+    h.press((PAGE, 61))
+    assert not any("BED_MESH_CALIBRATE" in g for g in h.gcodes)
 
 
 def test_calibrate_while_printing():
@@ -179,6 +208,12 @@ def test_screw_warn_threshold():
     assert f"screws.ts1.bco={AMBER}" in h.sent
 
 
+def test_measure_homes_even_if_homed():
+    h = on_page(63, settings={**SETTINGS, **TILT})  # HOMED: homed_axes = xyz
+    h.press((SHARED, 1))
+    assert h.gcodes == ["G28\nSCREWS_TILT_CALCULATE"]
+
+
 def test_no_screws_tilt_section():
     h = on_page(63)
     h.sent.clear()
@@ -212,7 +247,7 @@ def test_paper_pass():
         'screws.tstate.txt="Adjust close left: turn, then Adjusted or Accept"' in h.sent
     )
     h.press((SHARED, 4), (SHARED, 4), (SHARED, 4))
-    assert h.gcodes == ["BED_SCREWS_ADJUST"] + ["ACCEPT"] * 4
+    assert h.gcodes == ["G28\nBED_SCREWS_ADJUST"] + ["ACCEPT"] * 4
     assert not h.screen.screws_manual
     assert h.sent[-3:-1] == [
         "vis babort,0",
