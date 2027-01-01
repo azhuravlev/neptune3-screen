@@ -2,7 +2,17 @@
 
 import asyncio
 
-from .core import ACTIVE_PRINT, AMBER, BED, NOZZLE, TEXT, TILE, Handler, display_name
+from .core import (
+    ACTIVE_PRINT,
+    AMBER,
+    BED,
+    NOZZLE,
+    TEXT,
+    TILE,
+    Handler,
+    display_name,
+    truncate,
+)
 from .library import Library
 from .printing import png_colpic
 
@@ -10,6 +20,7 @@ MAIN_PAGE = 1
 KEY_MAIN = 0x5001
 SECTIONS = {4: "files", 5: "prepare", 6: "macro", 7: "set", 14: "calib"}
 FAVORITES = 4
+FAV_CHARS = 8  # столько символов 16 px влезает в кнопку макроса без переноса
 LIST_SIZE, LIST_COLORS = 52, 128
 TILE_RGB = (40, 46, 56)
 
@@ -39,12 +50,24 @@ class Dashboard(Library):
             self.send(f'main.t{tile}t.txt="» {self.target(heater)}"')
             border = AMBER if self.heating(heater) else TILE
             self.send(f"main.b{tile}.borderc={border}")
-        favorites = self.favorites()
-        for i in range(FAVORITES):
-            label = favorites[i].replace("_", " ") if i < len(favorites) else ""
-            self.send(f'main.fav{i}.txt="{label}"')
         self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
         self.send(f"main.pjrnl.pic={self.journal_icon()}")
+        if self.page_fresh:  # макросы и последний файл за время показа не меняются
+            self.show_favorites()
+            self.show_last_file()
+
+    def show_favorites(self) -> None:
+        favorites = self.favorites()
+        for i in range(FAVORITES):
+            name = favorites[i] if i < len(favorites) else ""
+            pic = self.config.macro_icons.get(name)
+            label = "" if pic else truncate(name.replace("_", " "), FAV_CHARS)
+            self.send(f'main.fav{i}.txt="{label}"')
+            if pic:
+                self.send(f"main.pfav{i}.pic={pic}")
+            self.send(f"vis pfav{i},{int(bool(pic))}")
+
+    def show_last_file(self) -> None:
         last = self.last_file()
         self.send(f'main.tlast.txt="{display_name(last) if last else ""}"')
         if last != self.main_thumb:

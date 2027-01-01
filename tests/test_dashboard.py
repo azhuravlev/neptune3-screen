@@ -1,5 +1,5 @@
 from harness import Harness
-from neptune3_screen.config import Config
+from neptune3_screen.config import MACRO_ICONS, Config
 from neptune3_screen.core import AMBER, BLUE, GREEN, TEXT, TILE
 
 MACROS = [
@@ -128,24 +128,37 @@ def test_sections():
 
 
 def test_macro_from_config():
-    config = Config(favorite_macros=["LOAD_FILAMENT", "MISSING", "PRINT_START"])
+    config = Config(favorite_macros=["LOAD_FILAMENT", "MISSING", "PARK"])
     h = main_shown(Harness(config=config).boot())
-    assert 'main.fav0.txt="LOAD FILAMENT"' in h.sent
-    assert 'main.fav1.txt="PRINT START"' in h.sent
+    assert 'main.fav0.txt="LOAD F.."' in h.sent  # в одну строку, без переноса
+    assert 'main.fav1.txt="PARK"' in h.sent
     assert 'main.fav2.txt=""' in h.sent
+    assert "vis pfav0,0" in h.sent
     h.press((0x5001, 20))
     assert h.gcodes == ["LOAD_FILAMENT"]
     h.press((0x5001, 22))  # пустая кнопка
     assert h.gcodes == ["LOAD_FILAMENT"]
 
 
+def test_macro_icons():
+    config = Config(
+        favorite_macros=["LOAD_FILAMENT", "PARK"],
+        macro_icons={"LOAD_FILAMENT": MACRO_ICONS["load"]},
+    )
+    h = main_shown(Harness(config=config).boot())
+    assert 'main.fav0.txt=""' in h.sent  # иконка без подписи
+    assert f"main.pfav0.pic={MACRO_ICONS['load']}" in h.sent
+    assert "vis pfav0,1" in h.sent
+    assert 'main.fav1.txt="PARK"' in h.sent and "vis pfav1,0" in h.sent
+
+
 def test_default_favorites_skip_helpers():
     h = main_shown(Harness().boot())
     labels = [c for c in h.sent if c.startswith("main.fav")]
     assert labels == [
-        'main.fav0.txt="PRINT START"',
-        'main.fav1.txt="LOAD FILAMENT"',
-        'main.fav2.txt="UNLOAD FILAMENT"',
+        'main.fav0.txt="PRINT .."',
+        'main.fav1.txt="LOAD F.."',
+        'main.fav2.txt="UNLOAD.."',
         'main.fav3.txt="PARK"',
     ]
 

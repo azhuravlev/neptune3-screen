@@ -13,11 +13,17 @@ log = logging.getLogger(__name__)
 
 DEFAULT_CONFIG = Path("~/printer_data/config/neptune3-screen-service.conf").expanduser()
 POSITION_PREFIX = "position "
+# Иконки макросов в прошивке: имя в favorite_macros -> номер картинки (плитка #282E38)
+# (порядок — как в firmware/tools/macro-icons.sh)
+ICON_NAMES = ("load", "unload", "park", "clean", "purge", "home", "level", "light")
+ICON_NAMES += ("fan", "heat", "cool", "filament", "nozzle", "play", "stop", "star")
+MACRO_ICONS: dict[str, int] = {name: 268 + i for i, name in enumerate(ICON_NAMES)}
 
 
 @dataclass
 class Config:
     favorite_macros: list[str] | None = None  # None — первые макросы без `_`
+    macro_icons: dict[str, int] = field(default_factory=dict)  # макрос -> картинка
     moonraker: str = "http://127.0.0.1:7125"
     positions: dict[str, dict[str, float]] = field(default_factory=dict)
     screws_ok_minutes: float = 5.0
@@ -76,7 +82,20 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
     if parser.has_section("screen"):
         macros = parser.get("screen", "favorite_macros", fallback=None)
         if macros is not None:
-            config.favorite_macros = [m.strip() for m in macros.split(",") if m.strip()]
+            config.favorite_macros = []
+            for item in filter(None, (m.strip() for m in macros.split(","))):
+                name, _, icon = (part.strip() for part in item.partition(":"))
+                config.favorite_macros.append(name)
+                if icon in MACRO_ICONS:
+                    config.macro_icons[name] = MACRO_ICONS[icon]
+                elif icon:
+                    log.warning(
+                        "%s:%d [screen] favorite_macros: unknown icon %r for %s",
+                        path,
+                        line_of(text, "screen", "favorite_macros"),
+                        icon,
+                        name,
+                    )
         config.moonraker = parser.get("screen", "moonraker", fallback=config.moonraker)
     for section in parser.sections():
         if not section.startswith(POSITION_PREFIX):

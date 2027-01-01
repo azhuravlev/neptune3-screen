@@ -57,9 +57,14 @@ CAPTION = rgb565(150, 158, 170)
 DIM = rgb565(90, 96, 106)  # недоступная кнопка
 
 
+def truncate(text: str, limit: int) -> str:
+    """Текст в поле экрана: длинный обрезается с `..`."""
+    return text if len(text) <= limit else text[: limit - 2] + ".."
+
+
 def display_name(filename: str) -> str:
     name = os.path.splitext(os.path.basename(filename))[0].replace('"', "'")
-    return name if len(name) <= NAME_MAX else name[: NAME_MAX - 2] + ".."
+    return truncate(name, NAME_MAX)
 
 
 def service_version() -> str:

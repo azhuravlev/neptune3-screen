@@ -54,6 +54,19 @@ def test_error_in_file(tmp_path, caplog):
     assert config.screws_warn_minutes == 15.0
 
 
+def test_macro_icons(tmp_path, caplog):
+    path = tmp_path / "neptune3-screen-service.conf"
+    path.write_text(
+        "[screen]\nfavorite_macros: LOAD_FILAMENT:load, CLEAN_NOZZLE, PARK:prak\n"
+    )
+    config = load_config(path)
+    assert config.favorite_macros == ["LOAD_FILAMENT", "CLEAN_NOZZLE", "PARK"]
+    assert config.macro_icons == {"LOAD_FILAMENT": MACRO_ICONS["load"]}
+    assert f"{path}:2 [screen] favorite_macros: unknown icon 'prak' for PARK" in (
+        caplog.text
+    )
+
+
 def test_broken_file_uses_defaults(tmp_path, caplog):
     path = tmp_path / "neptune3-screen.conf"
     path.write_text("favorite_macros: X\n")  # нет заголовка секции
