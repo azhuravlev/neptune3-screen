@@ -28,7 +28,9 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
    (Klipper остаётся чистым для Moonraker), готовит `~/klipper-sb` для сборки
    прошивки, ставит службу `neptune3-screen` (лог в
    `~/printer_data/logs/neptune3-screen.log`) и печатает настройки
-   `make menuconfig` под вашу текущую прошивку MCU.
+   `make menuconfig` под вашу текущую прошивку MCU. В `~/printer_data/config/`
+   он кладёт симлинк `neptune3-screen.cfg` и пример `neptune3-screen.conf`
+   (существующий файл не трогает). `printer.cfg` скрипт не меняет.
 
 2. Собрать и прошить MCU по подсказке скрипта: `cd ~/klipper-sb && make menuconfig && make`,
    `out/klipper.bin` записать на SD-карту как `ZNP_ROBIN_NANO.bin` и включить
@@ -41,9 +43,14 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
    [serial_bridge screen]
    uart: USART6_PA11_PA12
    baud: 115200
+
+   [include neptune3-screen.cfg]  # винты стола для Screws → Measure
+   [exclude_object]               # Exclude object во время печати
    ```
 
-4. Добавить в `moonraker.conf` и перезапустить Moonraker — обновления появятся во Fluidd:
+4. Прошить экран прошивкой `n3s-3` с microSD (см. «Совместимость»).
+
+5. Добавить в `moonraker.conf` и перезапустить Moonraker — обновления появятся во Fluidd:
 
    ```ini
    [update_manager neptune3-screen]
@@ -58,9 +65,11 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 `klipper-patch/mcu.patch`, после него запустите `~/neptune3-screen/install.sh`,
 пересоберите и прошейте MCU: иначе Klipper остановится с `MCU Protocol error`.
 
-Удаление: `~/neptune3-screen/install.sh uninstall` (службу и модуль убирает,
-`~/klipper-sb` и лог оставляет). Перед перезапуском Klipper уберите
-`[serial_bridge screen]` из `printer.cfg`: без модуля Klipper не примет секцию. Пути и аргументы сервиса переопределяются
+Удаление: `~/neptune3-screen/install.sh uninstall` (службу, модуль и симлинк
+`neptune3-screen.cfg` убирает; `~/klipper-sb`, `neptune3-screen.conf` и лог
+оставляет). Перед перезапуском Klipper уберите `[serial_bridge screen]` и
+`[include neptune3-screen.cfg]` из `printer.cfg`: без модуля и файла Klipper не
+запустится. Пути и аргументы сервиса переопределяются
 переменными `KLIPPER_DIR`, `PRINTER_DATA`, `SB_DIR`, `SERVICE_ARGS`, например
 `SERVICE_ARGS="--light Chamber_Light" ./install.sh`.
 
@@ -68,28 +77,59 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 
 Без установки: `uv run neptune3-screen …` или `PYTHONPATH=src python3 -m neptune3_screen …`.
 
-| Аргумент | По умолчанию | Что задаёт |
-|---|---|---|
-| `--socket` | `~/printer_data/comms/klippy.sock` | сокет API Klipper |
-| `--bridge` | `screen` | имя секции `[serial_bridge <имя>]` |
-| `--gcodes` | `~/printer_data/gcodes` | каталог G-кодов для списка файлов на экране |
-| `--state` | `~/printer_data/config/neptune3-screen.json` | пресеты, изменённые на экране; перекрывают аргументы ниже |
-| `--light` | `LED_Light` | секция `[led <имя>]` подсветки |
-| `--filament-sensor` | `filament_sensor` | секция `[filament_switch_sensor <имя>]` |
-| `--pla`, `--abs`, `--petg`, `--tpu` | `200/60`, `240/80`, `220/60`, `200/50` | пресеты преднагрева, `СОПЛО/СТОЛ` |
-| `--level` | `140/60` | прогрев перед автокалибровкой стола |
+| Аргумент                            | По умолчанию                                 | Что задаёт                                                |
+|-------------------------------------|----------------------------------------------|-----------------------------------------------------------|
+| `--socket`                          | `~/printer_data/comms/klippy.sock`           | сокет API Klipper                                         |
+| `--bridge`                          | `screen`                                     | имя секции `[serial_bridge <имя>]`                        |
+| `--gcodes`                          | `~/printer_data/gcodes`                      | каталог G-кодов для списка файлов на экране               |
+| `--state`                           | `~/printer_data/config/neptune3-screen.json` | пресеты, изменённые на экране; перекрывают аргументы ниже |
+| `--light`                           | `LED_Light`                                  | секция `[led <имя>]` подсветки                            |
+| `--filament-sensor`                 | `filament_sensor`                            | секция `[filament_switch_sensor <имя>]`                   |
+| `--pla`, `--abs`, `--petg`, `--tpu` | `200/60`, `240/80`, `220/60`, `200/50`       | пресеты преднагрева, `СОПЛО/СТОЛ`                         |
+| `--level`                           | `140/60`                                     | прогрев перед автокалибровкой стола                       |
 
 Что экран умеет и чего нет — `doc/capabilities.md`.
 
-## Прошивка экрана
+## Конфиг сервиса
 
-Сервис работает и со стоковой прошивкой экрана 1.4.2, и с прошивкой
-KlipperLCD-Fixed из отдельного репозитория
-[neptune3-screen-firmware](https://github.com/azhuravlev/neptune3-screen-firmware).
-Вторая добавляет консоль G-кода (команды и ответы Klipper) и список макросов.
-Прошивка с microSD и откат на сток описаны в README того репозитория,
-исследование сборки — `doc/screen-firmware.md`. Для разработки репозиторий
-прошивки клонируется в `firmware/` (каталог в `.gitignore`, как и `klipper/`).
+`~/printer_data/config/neptune3-screen.conf` (INI) читается при старте службы;
+пример с описанием — `neptune3-screen.conf.example`. Без файла действуют значения
+по умолчанию. Ошибка в значении пишется в лог с номером строки, остальное работает.
+
+| Секция             | Параметр                     | По умолчанию             | Что задаёт                                       |
+|--------------------|------------------------------|--------------------------|--------------------------------------------------|
+| `[screen]`         | `favorite_macros`            | первые 4 макроса без `_` | макросы на плитках главной, через запятую        |
+| `[screen]`         | `moonraker`                  | `http://127.0.0.1:7125`  | Moonraker: файлы, история, миниатюры, IP в About |
+| `[position <имя>]` | `x`, `y`, `z`                | нет                      | кнопка в Prepare → Positions; перед ней `G28`    |
+| `[screws]`         | `ok_minutes`, `warn_minutes` | `5`, `15`                | пороги цвета винта на Screws, в минутах          |
+
+`neptune3-screen.cfg` из репозитория — `[screws_tilt_adjust]` для винтов
+Neptune 3 Pro с поправкой на смещение зонда. Без `[include]` кнопка Measure
+на странице Screws подсказывает, что добавить.
+
+## Слайсер
+
+- Exclude object: в Orca включить «Label objects», в Klipper — `[exclude_object]`.
+- Номер слоя без настроек считается по высоте Z, как во Fluidd. Для точного слоя
+  при переменной высоте слоя и в режиме вазы добавьте в Orca:
+  - Machine start G-code: `SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]`
+  - Layer change G-code: `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}`
+- Миниатюры: PNG (Orca, Prusa) из метаданных Moonraker или `;simage:` Elegoo.
+
+## Совместимость
+
+| Сервис | Прошивка экрана              |
+|--------|------------------------------|
+| 0.3.x  | `n3s-3`                      |
+| 0.2.x  | сток 1.4.2, `n3s-1`, `n3s-2` |
+
+Сервис 0.3 рисует свой интерфейс и работает только с прошивкой `n3s-3` из
+репозитория [neptune3-screen-firmware](https://github.com/azhuravlev/neptune3-screen-firmware)
+(`.tft` и SHA256 — в выпуске `n3s-3`). На другой прошивке экран показывает
+«Screen firmware n3s-3 required», в логе — предупреждение. Прошивка с microSD и
+откат на сток описаны в README того репозитория, исследование сборки —
+`doc/screen-firmware.md`. Для разработки репозиторий прошивки клонируется в
+`firmware/` (каталог в `.gitignore`, как и `klipper/`).
 
 Сервис переподключается к Klipper сам и после каждого перехода Klipper в `ready`
 заново проводит загрузку экрана. Лог пишется в stderr (служба перенаправляет его в файл).
