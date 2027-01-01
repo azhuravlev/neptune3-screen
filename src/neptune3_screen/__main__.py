@@ -150,6 +150,7 @@ async def session(
             await client.request(method, {})
         except KlippyError as e:
             log.warning("%s failed: %s", method, e)
+            screen.on_webhook_error(method, str(e))
 
     def take_batch() -> bytes:
         batch = []

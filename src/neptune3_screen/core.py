@@ -238,6 +238,9 @@ class Core:
     def on_gcode_error(self, error: str) -> None:
         """G-код вернул ошибку; разделы переопределяют (журнал, страница error)."""
 
+    def on_webhook_error(self, method: str, error: str) -> None:
+        """Klipper отказал в методе (E-stop, перезапуск); делает Messages."""
+
     def emergency_stop(self) -> None:
         """E-stop с подтверждением; делает Messages."""
 

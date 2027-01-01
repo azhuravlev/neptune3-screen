@@ -18,8 +18,27 @@ def run_service(tmp_path, scenario, state="ready", interface=2):
         finally:
             service.cancel()
             fake.close()
+        assert fake.unknown == []  # сервис звал методы, которых у Klipper нет
 
     asyncio.run(main())
+
+
+def test_failed_webhook_goes_to_journal(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        fake.method_errors.add("emergency_stop")
+        # главная (1) → E-stop (0x5001 = 12) → диалог (12) → подтверждение
+        for frame in ("42030100 01", "50010100 0c", "42030100 0c", "50040100 01"):
+            fake.touch(bytes.fromhex("5aa50683" + frame.replace(" ", "")))
+        await fake.wait_for(lambda: fake.webhooks == ["emergency_stop"])
+        await asyncio.sleep(0.05)  # ответ с ошибкой дошёл до сервиса
+        fake.touch(bytes.fromhex("5aa50683420301 0043".replace(" ", "")))  # journal
+        await fake.wait_for(
+            lambda: any("emergency_stop failed" in c for c in fake.commands)
+        )
+        assert "page error" not in fake.commands
+
+    run_service(tmp_path, scenario)
 
 
 def test_boot_after_ready(tmp_path):

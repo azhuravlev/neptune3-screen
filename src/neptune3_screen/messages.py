@@ -165,6 +165,9 @@ class Messages(Dialog):
             self.send(f"vis {name},{int(self.error_restart)}")
         self.send(f"vis b4,{int(not self.error_restart)}")
 
+    def on_webhook_error(self, method: str, error: str) -> None:
+        self.journal_add(f"{method} failed: {error}")
+
     def on_gcode_error(self, error: str) -> None:
         super().on_gcode_error(error)
         if any(needle in error for needle in GCODE_ERRORS):

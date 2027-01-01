@@ -4,13 +4,17 @@ import asyncio
 import base64
 import json
 
-# Методы API-сокета Klipper (klippy/webhooks.py), которыми пользуется сервис
-KLIPPY_ENDPOINTS = {
-    "emergency_stop",
-    "gcode/restart",
-    "gcode/firmware_restart",
+# Методы API-сокета Klipper (klippy/webhooks.py), которыми пользуется сервис;
+# имён Moonraker (printer/…) у Klipper нет
+WEBHOOKS = {"emergency_stop", "gcode/restart", "gcode/firmware_restart"}
+KLIPPY_ENDPOINTS = WEBHOOKS | {
+    "info",
+    "objects/list",
+    "objects/query",
+    "objects/subscribe",
     "gcode/script",
     "gcode/subscribe_output",
+    "serial_bridge/send",
     "serial_bridge/subscribe",
 }
 
@@ -24,6 +28,8 @@ class FakeKlippy:
         self.gcodes: list[str] = []
         self.webhooks: list[str] = []  # emergency_stop и перезапуски
         self.gcode_errors: set[str] = set()
+        self.method_errors: set[str] = set()  # методы, отвечающие ошибкой
+        self.unknown: list[str] = []  # вызванные методы, которых у Klipper нет
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
         self.interface: int | None = 2
@@ -73,7 +79,16 @@ class FakeKlippy:
                 raw = await reader.readuntil(b"\x03")
                 req = json.loads(raw[:-1])
                 params = req.get("params", {})
-                if params.get("script") in self.gcode_errors:
+                if req["method"] not in KLIPPY_ENDPOINTS:
+                    # как Klipper: ошибка в ответ, тест проверит unknown в конце
+                    self.unknown.append(req["method"])
+                    error = {"error": "WebRequestError", "message": "No such endpoint"}
+                    reply = {"id": req["id"], "error": error}
+                elif req["method"] in self.method_errors:
+                    self.webhooks.append(req["method"])
+                    error = {"error": "WebRequestError", "message": "rejected"}
+                    reply = {"id": req["id"], "error": error}
+                elif params.get("script") in self.gcode_errors:
                     self.gcodes.append(params["script"])
                     # Klipper пишет ошибку и в вывод G-кода, и в ответ на запрос
                     self.gcode_output("!! rejected")
@@ -113,8 +128,6 @@ class FakeKlippy:
             return {"bytes_sent": len(data)}
         if method == "gcode/script":
             self.gcodes.append(params["script"])
-        if method in ("emergency_stop", "gcode/restart", "gcode/firmware_restart"):
+        if method in WEBHOOKS:
             self.webhooks.append(method)
-        # имена Moonraker (printer/…) Klipper не знает: тест должен упасть
-        assert method in KLIPPY_ENDPOINTS, f"klippy has no endpoint {method}"
         return {}
