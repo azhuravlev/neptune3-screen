@@ -130,10 +130,20 @@ def test_nozzle_not_heating():
     assert "vis b2,1" in h.sent
 
 
+def test_no_reboot_without_moonraker():
+    h = booted()
+    h.screen.show_shutdown("Lost communication with MCU 'mcu'")
+    h.press((PAGE, 69))
+    assert "vis b1,1" in h.sent and "vis b2,1" in h.sent
+    assert "vis b3,0" in h.sent
+
+
 def test_reboot_host():
     moonraker = FakeMoonraker()
     h = Harness(moonraker=moonraker).boot()
     h.screen.show_shutdown("Lost communication with MCU 'mcu'")
+    h.press((PAGE, 69))
+    assert "vis b3,1" in h.sent
     h.press((PAGE, 69), (SHARED, 3), (PAGE, 12), (DIALOG, 1))
     h.run_spawned()
     assert moonraker.calls == ["reboot"]

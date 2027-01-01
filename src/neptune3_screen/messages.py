@@ -161,8 +161,10 @@ class Messages(Dialog):
         self.send(f'error.ttitle.txt="{title}"')
         self.send(f'error.tmsg.txt="{clean(self.error_text)[:MESSAGE_MAX]}"')
         self.send(f'error.thint.txt="{hint_for(self.error_text)}"')
-        for name in ("b1", "b2", "b3"):
+        for name in ("b1", "b2"):
             self.send(f"vis {name},{int(self.error_restart)}")
+        # Reboot host умеет только Moonraker
+        self.send(f"vis b3,{int(self.error_restart and self.moonraker is not None)}")
         self.send(f"vis b4,{int(not self.error_restart)}")
 
     def on_webhook_error(self, method: str, error: str) -> None:

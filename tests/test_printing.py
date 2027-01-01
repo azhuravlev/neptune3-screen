@@ -18,9 +18,6 @@ class FakeMoonraker:
     async def server_info(self) -> dict:
         return {"warnings": []}
 
-    async def ip(self) -> str | None:
-        return "192.168.8.191"
-
     async def reboot(self) -> None:
         self.calls.append("reboot")
 

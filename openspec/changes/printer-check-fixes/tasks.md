@@ -15,9 +15,9 @@
 - [x] 2.2 Список `files` из `gcodes_dir`, метаданные из 2.1, превью только из G-кода; `moonraker.files`/`metadata` удалены; проверка: тесты «12 файлов», «Метаданные», «Без Moonraker», «Файл Orca с PNG»
 - [x] 2.3 Остаток и слой на странице печати берут время и высоту слоя из 2.1; проверка: тесты `test_printing.py`
 - [x] 2.4 История заданий в файле состояния (10 записей) по переходам `print_stats.state`, Print again из неё; `moonraker.history` удалён; проверка: тесты «Ночная печать отменилась», «После перезапуска сервиса», «Повтор»
-- [ ] 2.5 IP хоста из системы для About; `moonraker.ip` удалён; проверка: тест «QR» с подменённым адресом
-- [ ] 2.6 Reboot host скрыта без Moonraker; проверка: тест «Без Moonraker» на `error`
-- [ ] 2.7 README и `doc/capabilities.md`: что работает без Moonraker, что требует его; проверка: `grep -n Moonraker README.md` показывает только reboot и предупреждения
+- [x] 2.5 IP хоста из системы для About; `moonraker.ip` удалён; проверка: тест «QR» с подменённым адресом
+- [x] 2.6 Reboot host скрыта без Moonraker; проверка: тест «Без Moonraker» на `error`
+- [x] 2.7 README и `doc/capabilities.md`: что работает без Moonraker, что требует его; проверка: `grep -n Moonraker README.md` показывает только reboot, предупреждения и установку (`update_manager`)
 
 ## 3. Калибровка (сервис)
 

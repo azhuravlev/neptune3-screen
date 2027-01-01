@@ -13,9 +13,14 @@ Klipper из ветки `mcu-serial-bridge` (форк в `klipper/`, отдел�
 
 ## Установка на принтер
 
-Нужны Klipper и Moonraker в раскладке KIAUH (`~/klipper`, `~/printer_data`),
+Нужны Klipper в раскладке KIAUH (`~/klipper`, `~/printer_data`),
 Python 3.11+, макросы `PAUSE`, `RESUME`, `CANCEL_PRINT` (есть в конфигах
 Mainsail и Fluidd). Рантайм-зависимостей нет.
+
+Moonraker не обязателен. Файлы, метаданные и миниатюры сервис читает из
+`~/printer_data/gcodes`, историю печатей ведёт сам, IP берёт у системы. Без
+Moonraker нет только кнопки Reboot host на странице ошибки, предупреждений
+самого Moonraker в журнале и обновлений через `update_manager` (шаг 5).
 
 1. Склонировать и запустить установку (спросит пароль `sudo` для systemd):
 
@@ -100,12 +105,12 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 пример с описанием — `neptune3-screen-service.conf.example`. Без файла действуют значения
 по умолчанию. Ошибка в значении пишется в лог с номером строки, остальное работает.
 
-| Секция             | Параметр                     | По умолчанию             | Что задаёт                                       |
-|--------------------|------------------------------|--------------------------|--------------------------------------------------|
-| `[screen]`         | `favorite_macros`            | первые 4 макроса без `_` | макросы на плитках главной, через запятую        |
-| `[screen]`         | `moonraker`                  | `http://127.0.0.1:7125`  | Moonraker: файлы, история, миниатюры, IP в About |
-| `[position <имя>]` | `x`, `y`, `z`                | нет                      | кнопка в Prepare → Positions; перед ней `G28`    |
-| `[screws]`         | `ok_minutes`, `warn_minutes` | `5`, `15`                | пороги цвета винта на Screws, в минутах          |
+| Секция             | Параметр                     | По умолчанию             | Что задаёт                                    |
+|--------------------|------------------------------|--------------------------|-----------------------------------------------|
+| `[screen]`         | `favorite_macros`            | первые 4 макроса без `_` | макросы на плитках главной, через запятую     |
+| `[screen]`         | `moonraker`                  | `http://127.0.0.1:7125`  | Moonraker: Reboot host и его предупреждения   |
+| `[position <имя>]` | `x`, `y`, `z`                | нет                      | кнопка в Prepare → Positions; перед ней `G28` |
+| `[screws]`         | `ok_minutes`, `warn_minutes` | `5`, `15`                | пороги цвета винта на Screws, в минутах       |
 
 `neptune3-screen.cfg` из репозитория — `[screws_tilt_adjust]` для винтов
 Neptune 3 Pro с поправкой на смещение зонда. Без `[include]` кнопка Measure
@@ -118,7 +123,10 @@ Neptune 3 Pro с поправкой на смещение зонда. Без `[i
   при переменной высоте слоя и в режиме вазы добавьте в Orca:
   - Machine start G-code: `SET_PRINT_STATS_INFO TOTAL_LAYER=[total_layer_count]`
   - Layer change G-code: `SET_PRINT_STATS_INFO CURRENT_LAYER={layer_num + 1}`
-- Миниатюры: PNG (Orca, Prusa) из метаданных Moonraker или `;simage:` Elegoo.
+- Время печати, вес и число слоёв — из комментариев PrusaSlicer, Orca и Cura
+  в самом файле (настраивать ничего не нужно).
+- Миниатюры: PNG в заголовке G-кода (Orca, Prusa: включить G-code thumbnails)
+  или `;simage:` Elegoo.
 
 ## Совместимость
 

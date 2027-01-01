@@ -3,8 +3,8 @@
 import json
 
 from harness import Harness
+from neptune3_screen import settings
 from neptune3_screen.core import service_version
-from test_printing import FakeMoonraker
 
 PAGE = 0x4203
 SHARED = 0x5008
@@ -46,14 +46,19 @@ def test_settings_navigation():
     ]
 
 
-def test_qr():
-    h = Harness(moonraker=FakeMoonraker()).boot()
+def test_qr(monkeypatch):
+    monkeypatch.setattr(settings, "host_address", lambda: "192.168.8.191")
+    h = Harness().boot()  # Moonraker нет
     h.screen.klipper_version = "v0.12.0-300"
     h.press((PAGE, 70))
-    h.run_spawned()
     assert f'about.tsvc.txt="Service {service_version()}"' in h.sent
     assert 'about.tklip.txt="Klipper v0.12.0-300"' in h.sent
     assert 'about.tip.txt="192.168.8.191"' in h.sent
     assert 'about.qr.txt="http://192.168.8.191/"' in h.sent
     h.press((SHARED, 0))
     assert h.sent[-1] == "page set"
+
+
+def test_host_address_is_ipv4():
+    ip = settings.host_address()
+    assert ip is None or (ip.count(".") == 3 and not ip.startswith("127."))

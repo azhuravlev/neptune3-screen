@@ -1,7 +1,8 @@
 """Клиент HTTP API Moonraker на urllib: запрос в потоке, ответ — поле `result`.
 
-Любая ошибка сети, таймаут, HTTP-ошибка или битый ответ — `MoonrakerError`:
-экран показывает «Moonraker unavailable», печать идёт через Klipper.
+Нужен только для перезагрузки хоста и предупреждений самого Moonraker;
+остальное сервис берёт у Klipper и с диска. Любая ошибка сети, таймаут,
+HTTP-ошибка или битый ответ — `MoonrakerError`.
 """
 
 import asyncio
@@ -41,18 +42,6 @@ class Moonraker:
     async def server_info(self) -> dict:
         """Состояние Moonraker: warnings, failed_components, версия."""
         return await self.request("GET", "/server/info")
-
-    async def ip(self) -> str | None:
-        """Первый IPv4 хоста не на loopback и не link-local."""
-        info = await self.request("GET", "/machine/system_info")
-        network = info["system_info"].get("network", {})
-        for name, interface in network.items():
-            if name == "lo":
-                continue
-            for address in interface.get("ip_addresses", []):
-                if address.get("family") == "ipv4" and not address.get("is_link_local"):
-                    return address["address"]
-        return None
 
     async def reboot(self) -> None:
         await self.request("POST", "/machine/reboot")
