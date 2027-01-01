@@ -29,8 +29,9 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
    прошивки, ставит службу `neptune3-screen` (лог в
    `~/printer_data/logs/neptune3-screen.log`) и печатает настройки
    `make menuconfig` под вашу текущую прошивку MCU. В `~/printer_data/config/`
-   он кладёт симлинк `neptune3-screen.cfg` и пример `neptune3-screen.conf`
-   (существующий файл не трогает). `printer.cfg` скрипт не меняет.
+   он кладёт симлинк `neptune3-screen.cfg` (для Klipper) и пример конфига
+   сервиса `neptune3-screen-service.conf` (существующий файл не трогает).
+   `printer.cfg` скрипт не меняет.
 
 2. Собрать и прошить MCU по подсказке скрипта: `cd ~/klipper-sb && make menuconfig && make`,
    `out/klipper.bin` записать на SD-карту как `ZNP_ROBIN_NANO.bin` и включить
@@ -47,6 +48,9 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
    [include neptune3-screen.cfg]  # винты стола для Screws → Measure
    [exclude_object]               # Exclude object во время печати
    ```
+
+   `neptune3-screen-service.conf` сюда не подключать: это конфиг сервиса, и
+   Klipper остановится на его секциях (`Section 'screen' is not a valid config section`).
 
 4. Прошить экран прошивкой `n3s-3` с microSD (см. «Совместимость»).
 
@@ -66,7 +70,7 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 пересоберите и прошейте MCU: иначе Klipper остановится с `MCU Protocol error`.
 
 Удаление: `~/neptune3-screen/install.sh uninstall` (службу, модуль и симлинк
-`neptune3-screen.cfg` убирает; `~/klipper-sb`, `neptune3-screen.conf` и лог
+`neptune3-screen.cfg` убирает; `~/klipper-sb`, `neptune3-screen-service.conf` и лог
 оставляет). Перед перезапуском Klipper уберите `[serial_bridge screen]` и
 `[include neptune3-screen.cfg]` из `printer.cfg`: без модуля и файла Klipper не
 запустится. Пути и аргументы сервиса переопределяются
@@ -92,8 +96,8 @@ Mainsail и Fluidd). Рантайм-зависимостей нет.
 
 ## Конфиг сервиса
 
-`~/printer_data/config/neptune3-screen.conf` (INI) читается при старте службы;
-пример с описанием — `neptune3-screen.conf.example`. Без файла действуют значения
+`~/printer_data/config/neptune3-screen-service.conf` (INI) читается при старте службы;
+пример с описанием — `neptune3-screen-service.conf.example`. Без файла действуют значения
 по умолчанию. Ошибка в значении пишется в лог с номером строки, остальное работает.
 
 | Секция             | Параметр                     | По умолчанию             | Что задаёт                                       |

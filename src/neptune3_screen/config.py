@@ -1,4 +1,4 @@
-"""Конфиг сервиса `neptune3-screen.conf` (INI): избранные макросы, Moonraker, позиции, винты.
+"""Конфиг сервиса `neptune3-screen-service.conf` (INI): избранные макросы, Moonraker, позиции, винты.
 
 Ошибка в значении пишется в лог с номером строки и заменяется значением по
 умолчанию; позиция с ошибкой пропускается. Сервис работает и без файла.
@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-DEFAULT_CONFIG = Path("~/printer_data/config/neptune3-screen.conf").expanduser()
+DEFAULT_CONFIG = Path("~/printer_data/config/neptune3-screen-service.conf").expanduser()
 POSITION_PREFIX = "position "
 
 

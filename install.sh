@@ -19,6 +19,8 @@ MODULE=klippy/extras/serial_bridge.py
 PATCH=$REPO_DIR/klipper-patch/mcu.patch
 ASVC=$PRINTER_DATA/moonraker.asvc
 CFG=$SERVICE.cfg
+# Конфиг сервиса: Klipper его читать не должен, поэтому имя не похоже на $CFG
+CONF=$SERVICE-service.conf
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
@@ -130,9 +132,17 @@ install_configs() {
     if ! grep -qxF "[include $CFG]" "$config/printer.cfg" 2>/dev/null; then
         say "добавьте в printer.cfg строку [include $CFG] и перезапустите Klipper"
     fi
-    if [ ! -e "$config/$SERVICE.conf" ]; then
-        cp "$REPO_DIR/$SERVICE.conf.example" "$config/$SERVICE.conf"
-        say "конфиг сервиса: создан $config/$SERVICE.conf"
+    if grep -q "^\[include $SERVICE.*\.conf\]" "$config/printer.cfg" 2>/dev/null; then
+        say "ВНИМАНИЕ: уберите из printer.cfg [include ...conf]: это конфиг сервиса, Klipper на нём остановится"
+    fi
+    # 0.3.0 клал конфиг под именем $SERVICE.conf
+    if [ -e "$config/$SERVICE.conf" ] && [ ! -e "$config/$CONF" ]; then
+        mv "$config/$SERVICE.conf" "$config/$CONF"
+        say "конфиг сервиса: $SERVICE.conf переименован в $CONF"
+    fi
+    if [ ! -e "$config/$CONF" ]; then
+        cp "$REPO_DIR/$CONF.example" "$config/$CONF"
+        say "конфиг сервиса: создан $config/$CONF"
     fi
 }
 
@@ -195,7 +205,7 @@ do_uninstall() {
     remove_line "/$MODULE" "$(exclude_file)"
     remove_line "$SERVICE" "$ASVC"
     [ -L "$PRINTER_DATA/config/$CFG" ] && rm -f "$PRINTER_DATA/config/$CFG"
-    say "удалено: служба $SERVICE, модуль serial_bridge.py и симлинк $CFG; $SB_DIR, $SERVICE.conf и лог оставлены"
+    say "удалено: служба $SERVICE, модуль serial_bridge.py и симлинк $CFG; $SB_DIR, $CONF и лог оставлены"
     say "уберите [serial_bridge ...] и [include $CFG] из printer.cfg до перезапуска Klipper: без них секции не примутся"
 }
 

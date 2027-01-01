@@ -198,7 +198,7 @@ main (272×480)                          printpause
 - **Пауза на слое:** сервис следит за текущим слоем и при первом достижении N выполняет `PAUSE`. Отменяется кнопкой или окончанием печати.
 
 ### Конфиг сервиса
-`~/printer_data/config/neptune3-screen.conf` (INI, `configparser`), редактируется из Fluidd:
+`~/printer_data/config/neptune3-screen-service.conf` (INI, `configparser`), редактируется из Fluidd. В 0.3.0 файл назывался `neptune3-screen.conf` — на проверке его по ошибке подключили в `printer.cfg` вместо `neptune3-screen.cfg`, и Klipper остановился на `[screen]`; `install.sh` переименовывает старый файл.
 
 ```ini
 [screen]

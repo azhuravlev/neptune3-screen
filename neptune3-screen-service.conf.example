@@ -1,6 +1,8 @@
 # Конфиг сервиса штатного экрана. install.sh копирует этот пример
-# в ~/printer_data/config/neptune3-screen.conf, если файла там нет.
+# в ~/printer_data/config/neptune3-screen-service.conf, если файла там нет.
 # Без файла действуют значения по умолчанию, указанные ниже.
+# Это не конфиг Klipper: в printer.cfg его не подключать, там только
+# [include neptune3-screen.cfg].
 
 [screen]
 # Макросы на плитках главной, через запятую.
