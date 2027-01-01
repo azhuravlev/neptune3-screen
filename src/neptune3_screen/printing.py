@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import math
+import os
 from datetime import timedelta
 from pathlib import Path
 
@@ -36,7 +37,6 @@ KEY_STOP_PRINT = 0x1008
 KEY_PAUSE_PRINT = 0x100A
 KEY_RESUME_PRINT = 0x100C
 KEY_FILAMENT_CHECK = 0x105E
-KEY_PRINT_FILE = 0x2198
 KEY_PRINT_PAGE = 0x5002
 TUNE_TILES = {3: "z", 5: "nozzle", 6: "speed"}  # плитка printpause -> величина tune
 
@@ -73,7 +73,6 @@ class Printing(Dialog):
             KEY_PAUSE_PRINT: self.on_pause,
             KEY_RESUME_PRINT: self.on_resume,
             KEY_FILAMENT_CHECK: self.on_filament_check,
-            KEY_PRINT_FILE: self.on_print_file,
             KEY_PRINT_PAGE: self.on_print_page,
         }
 
@@ -165,6 +164,8 @@ class Printing(Dialog):
     def status_line(self) -> tuple[str, int]:
         """Текст и цвет строки состояния; M117 заменяет текст, цвет остаётся."""
         state = self.print_state()
+        if self.alert:
+            return self.alert.replace('"', "'"), RED
         if self.get("webhooks", "state", "ready") != "ready":
             text, color = "Error", RED
         elif state == "printing":
@@ -203,15 +204,40 @@ class Printing(Dialog):
             self.spawn(self.load_meta(filename))
             self.spawn(self.preview(self.gcodes_dir / filename))
 
-    async def load_meta(self, filename: str) -> None:
+    async def metadata(self, name: str, modified: float | None = None) -> dict:
+        """Метаданные Moonraker с кэшем; другое время изменения — запрос заново."""
+        cached = self.file_meta.get(name)
+        if cached is not None and (
+            modified is None or cached.get("modified") == modified
+        ):
+            return cached
         if self.moonraker is None:
-            return
+            return {}
         try:
-            meta = await self.moonraker.metadata(filename)
+            meta = await self.moonraker.metadata(name)
         except MoonrakerError as e:
-            log.warning("metadata of %s: %s", filename, e)
-            return
-        if self.get("print_stats", "filename", "") == filename:
+            log.info("metadata of %s: %s", name, e)
+            return {}
+        self.file_meta[name] = meta
+        return meta
+
+    def thumb_file(self, name: str, meta: dict, size: int | None) -> Path | None:
+        """PNG из `.thumbs`: наименьшая не меньше size, без size — наибольшая."""
+        thumbs = [t for t in meta.get("thumbnails") or [] if t.get("relative_path")]
+        if not thumbs:
+            return None
+        area = lambda t: t.get("width", 0) * t.get("height", 0)
+        big = [
+            t
+            for t in thumbs
+            if size and min(t.get("width", 0), t.get("height", 0)) >= size
+        ]
+        best = min(big, key=area) if big else max(thumbs, key=area)
+        return self.gcodes_dir / os.path.dirname(name) / best["relative_path"]
+
+    async def load_meta(self, filename: str) -> None:
+        meta = await self.metadata(filename)
+        if meta and self.get("print_stats", "filename", "") == filename:
             self.print_meta = meta
 
     def show_print_page(self) -> None:
@@ -275,13 +301,7 @@ class Printing(Dialog):
         return name if name and (self.gcodes_dir / name).is_file() else ""
 
     def open_last_file(self) -> None:
-        last = self.last_file()
-        if not last:
-            return
-        self.selected = last
-        self.send(f'askprint.t0.txt="{display_name(last)}"')
-        self.send("page askprint")
-        self.spawn(self.askprint_preview(self.gcodes_dir / last))
+        """askprint для последнего файла; открывает раздел файлов (Library)."""
 
     def on_print_page(self, value: int) -> bool:
         if value in (1, 12):  # ⌂ на странице печати, Home на printfinish
@@ -295,6 +315,8 @@ class Printing(Dialog):
             self.ask_stop()
         elif value == 7:
             self.toggle_light()
+        elif value == 8:
+            self.emergency_stop()
         elif value == 9:
             self.send("page objects")
         elif value == 10:
@@ -352,13 +374,28 @@ class Printing(Dialog):
         else:
             self.send(f"{cp}.aph=0")
 
+    async def preview_colpic(self, path: Path) -> str | None:
+        """ColPic 160: PNG из метаданных Moonraker, `;simage:`, PNG в заголовке G-кода."""
+        try:
+            name = str(path.relative_to(self.gcodes_dir))
+        except ValueError:
+            name = path.name
+        thumb = self.thumb_file(name, await self.metadata(name), None)
+        if thumb is not None:
+            text = await asyncio.to_thread(
+                png_colpic, thumb, PREVIEW_SIZE, PREVIEW_COLORS
+            )
+            if text:
+                return text
+        return "".join(read_preview(path)) or await asyncio.to_thread(
+            png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS
+        )
+
     async def load_preview(self, path: Path) -> bool:
-        """Миниатюра файла в глобальной printpause.va1: `;simage:` или PNG Orca. Повторно не шлёт."""
+        """Миниатюра файла в глобальной printpause.va1; та же миниатюра повторно не шлётся."""
         async with self.preview_lock:
             if path != self.preview_path:
-                text = "".join(read_preview(path)) or await asyncio.to_thread(
-                    png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS
-                )
+                text = await self.preview_colpic(path)
                 self.preview_path = None
                 await self.send_text("printpause.va1.txt", text or "")
                 self.preview_path, self.preview_ok = path, bool(text)
@@ -429,11 +466,4 @@ class Printing(Dialog):
                 self.send("page nofilament")
         elif value != 2:
             return False
-        return True
-
-    def on_print_file(self, value: int) -> bool:
-        if value != 1:
-            return False
-        if self.selected:
-            self.start_print(self.selected)
         return True

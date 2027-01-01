@@ -53,6 +53,7 @@ def test_stop_confirmed():
     assert h.gcodes == ["CANCEL_PRINT"]
     h.screen.update_status({"print_stats": {"state": "cancelled"}})
     assert h.sent[-1] == "page main"
+    h.run_spawned()  # история для Print again
 
 
 def test_stop_declined():

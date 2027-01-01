@@ -161,7 +161,11 @@ def test_print_again(tmp_path):
     assert 'main.tlast.txt="cube"' in h.sent
     h.sent.clear()
     h.press((0x5001, 8))
-    assert h.sent == ['askprint.t0.txt="cube"', "page askprint"]
+    assert h.sent == [
+        'askprint.t0.txt="cube"',
+        'askprint.tinfo.txt=""',
+        "page askprint",
+    ]
     assert h.screen.selected == "cube.gcode"
     h.run_spawned()
 

@@ -3,7 +3,8 @@
 import asyncio
 
 from .core import ACTIVE_PRINT, AMBER, BED, NOZZLE, TEXT, TILE, Handler, display_name
-from .printing import Printing, png_colpic
+from .library import Library
+from .printing import png_colpic
 
 MAIN_PAGE = 1
 KEY_MAIN = 0x5001
@@ -13,7 +14,7 @@ LIST_SIZE, LIST_COLORS = 52, 128
 TILE_RGB = (40, 46, 56)
 
 
-class Dashboard(Printing):
+class Dashboard(Library):
     main_thumb = ""  # чья миниатюра лежит в main.thv; после старта экрана пусто
 
     def register(self) -> dict[int, Handler]:
@@ -43,6 +44,7 @@ class Dashboard(Printing):
             label = favorites[i].replace("_", " ") if i < len(favorites) else ""
             self.send(f'main.fav{i}.txt="{label}"')
         self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
+        self.send(f"main.pjrnl.pic={self.journal_icon()}")
         last = self.last_file()
         self.send(f'main.tlast.txt="{display_name(last) if last else ""}"')
         if last != self.main_thumb:
@@ -81,6 +83,10 @@ class Dashboard(Printing):
         elif value == 11:
             self.toggle_light()
             self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
+        elif value == 12:
+            self.emergency_stop()
+        elif value == 13:
+            self.send("page journal")
         elif 20 <= value < 20 + FAVORITES:
             if value - 20 < len(favorites):
                 self.gcode(favorites[value - 20])

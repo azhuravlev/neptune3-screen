@@ -13,15 +13,40 @@ META = {
 
 
 class FakeMoonraker:
-    def __init__(self, meta: dict | None = META) -> None:
+    def __init__(
+        self,
+        meta: dict | None = META,
+        files: list[dict] | None = None,
+        jobs: list[dict] | None = None,
+        metas: dict[str, dict] | None = None,
+    ) -> None:
         self.meta = meta
+        self.metas = metas or {}
+        self.listing = files or []
+        self.jobs = jobs or []
         self.asked: list[str] = []
+        self.calls: list[str] = []
 
     async def metadata(self, filename: str) -> dict:
         self.asked.append(filename)
         if self.meta is None:
             raise MoonrakerError("unavailable")
-        return self.meta
+        return self.metas.get(filename, self.meta)
+
+    async def files(self) -> list[dict]:
+        return self.listing
+
+    async def history(self, limit: int = 20) -> list[dict]:
+        return self.jobs[:limit]
+
+    async def server_info(self) -> dict:
+        return {"warnings": []}
+
+    async def ip(self) -> str | None:
+        return "192.168.8.191"
+
+    async def reboot(self) -> None:
+        self.calls.append("reboot")
 
 
 def printing(meta: dict | None = META, **status) -> Harness:
@@ -181,6 +206,7 @@ def test_print_complete():
         'printfinish.t4.txt="42m"',
         "page printfinish",
     ]
+    h.run_spawned()  # история для Print again
 
 
 def test_print_again_and_home_on_finish(tmp_path):
@@ -193,7 +219,11 @@ def test_print_again_and_home_on_finish(tmp_path):
     assert 'printfinish.t0.txt="cube"' in h.sent
     h.sent.clear()
     h.press((0x5002, 11))
-    assert h.sent == ['askprint.t0.txt="cube"', "page askprint"]
+    assert h.sent == [
+        'askprint.t0.txt="cube"',
+        'askprint.tinfo.txt=""',
+        "page askprint",
+    ]
     h.press((0x5002, 12))
     assert h.sent[-1] == "page main"
     h.run_spawned()
@@ -242,6 +272,7 @@ def test_print_cancelled():
     h = printing()
     h.screen.update_status({"print_stats": {"state": "cancelled"}})
     assert h.sent == ["page main"]
+    h.run_spawned()
 
 
 def test_resume_is_not_a_new_print():
