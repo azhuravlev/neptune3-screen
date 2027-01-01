@@ -108,7 +108,7 @@ def test_zprobe_and_save():
     h.finish()  # ACCEPT выполнен
     confirm(h, 1)  # Save
     assert h.gcodes == [
-        "PROBE_CALIBRATE",
+        "G28\nPROBE_CALIBRATE",
         "TESTZ Z=-0.1",
         "TESTZ Z=-0.1",
         "ACCEPT",

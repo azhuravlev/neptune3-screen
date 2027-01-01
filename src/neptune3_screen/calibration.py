@@ -290,7 +290,9 @@ class Calibration(Dialog):
             return True
         if value == 1:
             if not self.busy():
-                self.gcode(f"{self.home_first()}PROBE_CALIBRATE")
+                # G28 всегда, как Mainsail: homed_axes «xyz» не значит, что Z
+                # ещё верен, и без home сопло упиралось в стол
+                self.gcode("G28\nPROBE_CALIBRATE")
         elif 7 <= value <= 9:
             self.zprobe_step = value - 7
         elif value in (10, 11):
