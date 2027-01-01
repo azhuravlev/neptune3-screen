@@ -18,6 +18,7 @@ UNIT=/etc/systemd/system/$SERVICE.service
 MODULE=klippy/extras/serial_bridge.py
 PATCH=$REPO_DIR/klipper-patch/mcu.patch
 ASVC=$PRINTER_DATA/moonraker.asvc
+CFG=$SERVICE.cfg
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'ОШИБКА: %s\n' "$*" >&2; exit 1; }
@@ -117,6 +118,24 @@ firmware_hint() {
 EOF
 }
 
+# Симлинк на neptune3-screen.cfg и пример конфига сервиса; printer.cfg не трогаем
+install_configs() {
+    config=$PRINTER_DATA/config
+    link=$config/$CFG
+    if [ "$(readlink "$link" 2>/dev/null)" != "$REPO_DIR/$CFG" ]; then
+        rm -f "$link"
+        ln -s "$REPO_DIR/$CFG" "$link"
+    fi
+    say "конфиг Klipper: $link -> $REPO_DIR/$CFG"
+    if ! grep -qxF "[include $CFG]" "$config/printer.cfg" 2>/dev/null; then
+        say "добавьте в printer.cfg строку [include $CFG] и перезапустите Klipper"
+    fi
+    if [ ! -e "$config/$SERVICE.conf" ]; then
+        cp "$REPO_DIR/$SERVICE.conf.example" "$config/$SERVICE.conf"
+        say "конфиг сервиса: создан $config/$SERVICE.conf"
+    fi
+}
+
 write_unit() {
     cat <<EOF
 [Unit]
@@ -161,6 +180,7 @@ do_install() {
     # Дерево прошивки первым: если патч устарел, служба не трогается
     prepare_firmware_tree
     link_module
+    install_configs
     firmware_hint
     install_service
 }
@@ -174,8 +194,9 @@ do_uninstall() {
     [ -L "$KLIPPER_DIR/$MODULE" ] && rm -f "$KLIPPER_DIR/$MODULE"
     remove_line "/$MODULE" "$(exclude_file)"
     remove_line "$SERVICE" "$ASVC"
-    say "удалено: служба $SERVICE и модуль serial_bridge.py; $SB_DIR и лог оставлены"
-    say "уберите [serial_bridge ...] из printer.cfg до перезапуска Klipper: без модуля секция не примется"
+    [ -L "$PRINTER_DATA/config/$CFG" ] && rm -f "$PRINTER_DATA/config/$CFG"
+    say "удалено: служба $SERVICE, модуль serial_bridge.py и симлинк $CFG; $SB_DIR, $SERVICE.conf и лог оставлены"
+    say "уберите [serial_bridge ...] и [include $CFG] из printer.cfg до перезапуска Klipper: без них секции не примутся"
 }
 
 case "${1:-install}" in
