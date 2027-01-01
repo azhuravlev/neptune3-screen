@@ -5,9 +5,10 @@
 # [include neptune3-screen.cfg].
 
 [screen]
-# Макросы на плитках главной, через запятую.
+# Макросы на плитках главной, через запятую; после двоеточия — иконка
+# (список в README), без неё кнопка показывает имя.
 # По умолчанию — первые 4 макроса, чьи имена не начинаются с _
-#favorite_macros: PRINT_START, LOAD_FILAMENT
+#favorite_macros: LOAD_FILAMENT:load, UNLOAD_FILAMENT:unload, PARK
 #moonraker: http://127.0.0.1:7125
 
 # Позиции на странице Prepare → Positions: [position <имя>] с x, y, z.

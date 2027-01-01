@@ -1,4 +1,7 @@
-from neptune3_screen.config import Config, load_config
+import re
+from pathlib import Path
+
+from neptune3_screen.config import MACRO_ICONS, Config, load_config
 
 
 def test_no_file(tmp_path):
@@ -65,6 +68,18 @@ def test_macro_icons(tmp_path, caplog):
     assert f"{path}:2 [screen] favorite_macros: unknown icon 'prak' for PARK" in (
         caplog.text
     )
+
+
+def test_readme_icons_match_firmware_set(tmp_path, caplog):
+    readme = (Path(__file__).parent.parent / "README.md").read_text()
+    line = next(s for s in readme.splitlines() if s.startswith("favorite_macros:"))
+    path = tmp_path / "service.conf"
+    path.write_text(f"[screen]\n{line}\n")
+    config = load_config(path)
+    assert "unknown icon" not in caplog.text
+    assert len(config.macro_icons) == line.count(":") - 1
+    listed = readme.split("Иконки прошивки:")[1].split(".")[0]
+    assert set(re.findall(r"`(\w+)`", listed)) == set(MACRO_ICONS)
 
 
 def test_broken_file_uses_defaults(tmp_path, caplog):

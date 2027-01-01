@@ -112,6 +112,19 @@ Moonraker нет только кнопки Reboot host на странице о�
 | `[position <имя>]` | `x`, `y`, `z`                | нет                      | кнопка в Prepare → Positions; перед ней `G28` |
 | `[screws]`         | `ok_minutes`, `warn_minutes` | `5`, `15`                | пороги цвета винта на Screws, в минутах       |
 
+Кнопка избранного макроса показывает иконку, если она задана через двоеточие
+после имени, иначе имя в одну строку (длинное обрезается):
+
+```ini
+[screen]
+favorite_macros: LOAD_FILAMENT:load, UNLOAD_FILAMENT:unload, CLEAN_NOZZLE:clean, PARK
+```
+
+Иконки прошивки: `load`, `unload`, `park`, `clean`, `purge`, `home`, `level`,
+`light`, `fan`, `heat`, `cool`, `filament`, `nozzle`, `play`, `stop`, `star`.
+Другое имя пишется в лог, а кнопка показывает текст. Новая иконка требует
+пересборки прошивки.
+
 `neptune3-screen.cfg` из репозитория — `[screws_tilt_adjust]` для винтов
 Neptune 3 Pro с поправкой на смещение зонда. Без `[include]` кнопка Measure
 на странице Screws подсказывает, что добавить.

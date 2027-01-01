@@ -338,6 +338,10 @@ class Printing(Dialog):
             self.pause_layer = 0
             self.send('printpause.tpal.txt=""')
             return
+        total = self.total_layers()
+        now = f"now {self.layer or '-'} of {total}" if total else f"now {self.layer}"
+        # ttitle глобальная, как mode: page kbd_num её не сбрасывает
+        self.send(f'kbd_num.ttitle.txt="Pause at layer ({now})"')
         self.send("kbd_num.mode.val=1")
         self.send("page kbd_num")
 

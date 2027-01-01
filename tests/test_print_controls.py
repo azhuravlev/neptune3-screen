@@ -138,10 +138,15 @@ def test_objects_hint():
 
 
 def test_pause_at_layer():
-    h = printing(print_stats={"state": "printing", "info": {"current_layer": 100}})
+    info = {"current_layer": 100, "total_layer": 218}
+    h = printing(print_stats={"state": "printing", "info": info})
     h.screen.update_layer()
     h.press((PRINT, 10))
-    assert h.sent[-2:] == ["kbd_num.mode.val=1", "page kbd_num"]
+    assert h.sent[-3:] == [
+        'kbd_num.ttitle.txt="Pause at layer (now 100 of 218)"',
+        "kbd_num.mode.val=1",
+        "page kbd_num",
+    ]
     h.screen.on_number("50")  # не больше текущего — не принимается
     assert h.screen.pause_layer == 0
     h.screen.on_console(Console(0x4204, "120"))  # кадр kbd_num в режиме 1
