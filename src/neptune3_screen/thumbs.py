@@ -20,6 +20,11 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 COLPIC_MARK = 0x05DDC33C
 # версия, ширина, высота, метка, палитра, данные
 COLPIC_HEAD = struct.Struct("<B3xIIIII8x")
+# 6 бит -> символ: те же группы, что у base64, но с `0` (48) и `\` -> `~`
+COLPIC_TEXT = bytes.maketrans(
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+    bytes(range(48, 112)).replace(b"\\", b"~"),
+)
 RUN_MAX = 255
 BLACK = 0x0020  # чистый 0x0000 экран рисует не как чёрный, берём ближайший
 
@@ -141,9 +146,12 @@ def colpic(pixels: list[int], w: int, h: int, colors: int = 1024) -> str:
     counts = Counter(pixels)
     palette = [c for c, _ in counts.most_common(min(colors, 1024))]
     index = {c: i for i, c in enumerate(palette)}
+    channels = [_channels(c) for c in palette]
     for c in counts:
-        if c not in index:  # редкий цвет -> ближайший из палитры
-            index[c] = min(range(len(palette)), key=lambda i: _distance(palette[i], c))
+        if c not in index:  # редкий цвет -> ближайший из палитры (первый при равенстве)
+            r, g, b = _channels(c)
+            dist = [abs(pr - r) + abs(pg - g) + abs(pb - b) for pr, pg, pb in channels]
+            index[c] = dist.index(min(dist))
     data = bytearray()
     last_hi, pos = 0, 0
     while pos < len(pixels):
@@ -162,20 +170,12 @@ def colpic(pixels: list[int], w: int, h: int, colors: int = 1024) -> str:
         pos += run
     raw = COLPIC_HEAD.pack(3, w, h, COLPIC_MARK, 2 * len(palette), len(data))
     raw += struct.pack(f"<{len(palette)}H", *palette) + data
-    raw += bytes(-len(raw) % 3)
-    text = bytearray()
-    for i in range(0, len(raw), 3):
-        n = int.from_bytes(raw[i : i + 3], "big")
-        text += bytes((n >> shift & 0x3F) + 48 for shift in (18, 12, 6, 0))
-    return text.replace(b"\\", b"~").decode("ascii")
+    raw += bytes(-len(raw) % 3)  # без `=` в base64
+    return base64.b64encode(raw).translate(COLPIC_TEXT).decode("ascii")
 
 
-def _distance(a: int, b: int) -> int:
-    return (
-        abs((a >> 11) - (b >> 11))
-        + abs((a >> 5 & 0x3F) - (b >> 5 & 0x3F))
-        + abs((a & 0x1F) - (b & 0x1F))
-    )
+def _channels(color: int) -> tuple[int, int, int]:
+    return color >> 11, color >> 5 & 0x3F, color & 0x1F
 
 
 @lru_cache(maxsize=64)

@@ -8,10 +8,14 @@ from .core import (
     AMBER,
     BED,
     BLUE,
+    BLUE_RGB,
     CAPTION,
     GREEN,
+    GREEN_RGB,
+    LEVEL_PRESET,
     NOZZLE,
     RED,
+    RED_RGB,
     TILE,
     Handler,
     clamp,
@@ -23,7 +27,6 @@ MESH_PAGE, ZPROBE_PAGE, SCREWS_PAGE, PID_PAGE, CALIB_PAGE = 61, 62, 63, 64, 65
 WAIT_PAGE = 27
 CALIB_PAGES = {1: "mesh", 2: "zprobe", 3: "screws", 4: "pid"}
 GRID_X, GRID_Y, GRID_SIZE = 16, 60, 240  # пустой квадрат на странице mesh
-LEVEL_PRESET = 4
 ZPROBE_STEPS = (0.01, 0.1, 1.0)
 PID_STEP = 5
 PID_DEFAULTS = {NOZZLE: 210, BED: 60}
@@ -40,18 +43,11 @@ def scale_color(t: float) -> int:
     """Синий -> зелёный -> красный по доле t от минимума к максимуму."""
     t = clamp(t, 0.0, 1.0)
     if t < 0.5:
-        k = t * 2
-        return rgb565(
-            int(47 * (1 - k) + 46 * k),
-            int(129 * (1 - k) + 160 * k),
-            int(247 * (1 - k) + 67 * k),
-        )
-    k = (t - 0.5) * 2
-    return rgb565(
-        int(46 * (1 - k) + 220 * k),
-        int(160 * (1 - k) + 53 * k),
-        int(67 * (1 - k) + 69 * k),
-    )
+        start, end, k = BLUE_RGB, GREEN_RGB, t * 2
+    else:
+        start, end, k = GREEN_RGB, RED_RGB, (t - 0.5) * 2
+    r, g, b = (int(a * (1 - k) + z * k) for a, z in zip(start, end, strict=True))
+    return rgb565(r, g, b)
 
 
 def homed_script(command: str) -> str:

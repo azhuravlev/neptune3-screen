@@ -13,10 +13,11 @@ from .core import (
     RED,
     Handler,
     display_name,
-    page_count,
+    last_top,
+    page_label,
     scroll,
 )
-from .printing import Printing, duration_text, png_colpic
+from .printing import Printing, duration_text, list_colpic
 
 log = logging.getLogger(__name__)
 
@@ -24,13 +25,16 @@ FILES_PAGE, ASKPRINT_PAGE, HISTORY_PAGE = 2, 18, 56
 KEY_FILES = 0x5003
 KEY_PRINT_FILE = 0x2198  # askprint: 1 Print, 0x0A Cancel
 ROWS = 5
-LIST_SIZE, LIST_COLORS = 52, 128
-TILE_RGB = (40, 46, 56)
 GCODE_SUFFIXES = (".gcode", ".g", ".gco")
 HISTORY_LIMIT = 10
 STATUS_COLORS = {"completed": GREEN, "cancelled": RED, "error": RED}
 # print_stats.state в конце печати -> статус задания в истории
 JOB_STATUS = {"complete": "completed", "cancelled": "cancelled", "error": "error"}
+
+
+def day_text(timestamp: float) -> str:
+    """`31 Dec`."""
+    return datetime.fromtimestamp(timestamp).strftime("%-d %b")
 
 
 def file_info(meta: dict, modified: float | None = None) -> str:
@@ -40,9 +44,8 @@ def file_info(meta: dict, modified: float | None = None) -> str:
         parts.append(duration_text(meta["estimated_time"]))
     if meta.get("filament_weight_total"):
         parts.append(f"{round(meta['filament_weight_total'])} g")
-    modified = modified if modified is not None else meta.get("modified")
     if modified:
-        parts.append(datetime.fromtimestamp(modified).strftime("%-d %b"))
+        parts.append(day_text(modified))
     return " · ".join(parts)
 
 
@@ -89,9 +92,7 @@ class Library(Printing):
 
     async def load_files(self) -> None:
         self.files = await asyncio.to_thread(list_gcodes, self.gcodes_dir)
-        self.files_top = min(
-            self.files_top, max(page_count(len(self.files), ROWS) - 1, 0) * ROWS
-        )
+        self.files_top = last_top(self.files_top, len(self.files), ROWS)
         await self.render_files()
 
     async def render_files(self) -> None:
@@ -99,7 +100,11 @@ class Library(Printing):
         gen = self.list_gen
         shown = self.files[self.files_top : self.files_top + ROWS]
         if not shown:
-            self.render_rows(FILES_PAGE, ["No files"])
+            for i in range(ROWS):
+                self.send(f'files.tn{i}.txt="{"No files" if i == 0 else ""}"')
+                self.send(f'files.ti{i}.txt=""')
+                self.show_picture(f"files.th{i}", "files.thv.txt", False)
+            self.send('files.tpage.txt=""')
             return
         metas = await asyncio.gather(*(self.metadata(f["path"]) for f in shown))
         if gen != self.list_gen or self.page != FILES_PAGE:
@@ -112,40 +117,19 @@ class Library(Printing):
                 name = info = ""
             self.send(f'files.tn{i}.txt="{name}"')
             self.send(f'files.ti{i}.txt="{info}"')
-        pages = page_count(len(self.files), ROWS)
-        self.send(f'files.tpage.txt="{self.files_top // ROWS + 1}/{pages}"')
+        label = page_label(self.files_top, len(self.files), ROWS)
+        self.send(f'files.tpage.txt="{label}"')
         # миниатюры после текста строк и только для показанной страницы
         for i in range(ROWS):
             text = None
             if i < len(shown):
-                text = await asyncio.to_thread(
-                    png_colpic,
-                    self.gcodes_dir / shown[i]["path"],
-                    LIST_SIZE,
-                    LIST_COLORS,
-                    TILE_RGB,
-                )
+                path = self.gcodes_dir / shown[i]["path"]
+                text = await asyncio.to_thread(list_colpic, path)
             if gen != self.list_gen or self.page != FILES_PAGE:
                 return
             if text:
                 await self.send_text("files.thv.txt", text)
             self.show_picture(f"files.th{i}", "files.thv.txt", bool(text))
-
-    def render_rows(self, page: int, first: list[str]) -> None:
-        """Список без данных: сообщение в первой строке, остальное пусто."""
-        self.list_gen += 1
-        if page == FILES_PAGE:
-            for i in range(ROWS):
-                self.send(f'files.tn{i}.txt="{first[0] if i == 0 else ""}"')
-                self.send(f'files.ti{i}.txt=""')
-                self.show_picture(f"files.th{i}", "files.thv.txt", False)
-            self.send('files.tpage.txt=""')
-        else:
-            for i in range(1, ROWS + 1):
-                self.send(f'history.tn{i}.txt="{first[0] if i == 1 else ""}"')
-                self.send(f'history.ts{i}.txt=""')
-                self.send(f'history.ti{i}.txt=""')
-            self.send('history.tpage.txt=""')
 
     def on_files(self, value: int) -> bool:
         if value == 1:
@@ -171,8 +155,7 @@ class Library(Printing):
         """Print again: первое задание истории, а без истории — print_stats.filename."""
         if not self.history:
             return super().last_file()
-        name = self.history[0].get("filename", "")
-        return name if name and (self.gcodes_dir / name).is_file() else ""
+        return self.existing_gcode(self.history[0].get("filename", ""))
 
     def open_last_file(self) -> None:
         last = self.last_file()
@@ -187,17 +170,14 @@ class Library(Printing):
         self.send(f'askprint.t0.txt="{display_name(name)}"')
         self.send('askprint.tinfo.txt=""')
         self.send("page askprint")
-        self.spawn(self.askprint_preview(self.gcodes_dir / name))
+        self.spawn(self.preview(self.gcodes_dir / name, "askprint.cp0"))
 
     def show_askprint(self) -> None:
         if self.page_fresh and self.selected:
             self.spawn(self.askprint_info(self.selected))
 
     async def askprint_info(self, name: str) -> None:
-        meta = await self.metadata(name)
-        info = file_info(
-            {k: meta.get(k) for k in ("estimated_time", "filament_weight_total")}
-        )
+        info = file_info(await self.metadata(name))
         if self.page == ASKPRINT_PAGE and self.selected == name:
             self.send(f'askprint.tinfo.txt="{info}"')
 
@@ -240,7 +220,11 @@ class Library(Printing):
     def render_history(self) -> None:
         shown = self.history[self.history_top : self.history_top + ROWS]
         if not shown:
-            self.render_rows(HISTORY_PAGE, ["No prints yet"])
+            for i in range(1, ROWS + 1):
+                self.send(f'history.tn{i}.txt="{"No prints yet" if i == 1 else ""}"')
+                self.send(f'history.ts{i}.txt=""')
+                self.send(f'history.ti{i}.txt=""')
+            self.send('history.tpage.txt=""')
             return
         for i in range(1, ROWS + 1):
             job = shown[i - 1] if i <= len(shown) else None
@@ -253,26 +237,23 @@ class Library(Printing):
                 color = STATUS_COLORS.get(status, CAPTION)
                 parts = [duration_text(job.get("print_duration") or 0)]
                 if job.get("end_time"):
-                    parts.append(
-                        datetime.fromtimestamp(job["end_time"]).strftime("%-d %b")
-                    )
+                    parts.append(day_text(job["end_time"]))
                 info = " · ".join(parts)
             self.send(f'history.tn{i}.txt="{name}"')
             self.send(f'history.ts{i}.txt="{status}"')
             self.send(f"history.ts{i}.pco={color}")
             self.send(f'history.ti{i}.txt="{info}"')
-        pages = page_count(len(self.history), ROWS)
-        self.send(f'history.tpage.txt="{self.history_top // ROWS + 1}/{pages}"')
+        label = page_label(self.history_top, len(self.history), ROWS)
+        self.send(f'history.tpage.txt="{label}"')
 
     def on_history(self, value: int) -> bool:
         if value == 0:
             self.send("page files")
         elif 1 <= value <= ROWS:
             n = self.history_top + value - 1
-            if n < len(self.history):
-                name = self.history[n].get("filename", "")
-                if name and (self.gcodes_dir / name).is_file():
-                    self.open_askprint(name)
+            job = self.history[n] if n < len(self.history) else {}
+            if name := self.existing_gcode(job.get("filename", "")):
+                self.open_askprint(name)
         elif value in (7, 8):
             self.history_top = scroll(
                 self.history_top, len(self.history), ROWS, value == 8

@@ -126,7 +126,8 @@ def selected(tmp_path, *names, **status) -> Harness:
     make_gcodes(tmp_path, *names)
     h = Harness(tmp_path).boot(**status)
     h.screen.selected = names[0][0]
-    h.screen.spawn(h.screen.askprint_preview(h.screen.gcodes_dir / names[0][0]))
+    path = h.screen.gcodes_dir / names[0][0]
+    h.screen.spawn(h.screen.preview(path, "askprint.cp0"))
     return h
 
 

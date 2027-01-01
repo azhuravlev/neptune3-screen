@@ -1,5 +1,5 @@
 from harness import Harness
-from neptune3_screen.screen import service_version
+from neptune3_screen.screen import display_name, service_version
 
 PRINTING = {
     "print_stats": {
@@ -95,6 +95,13 @@ def test_shown_page_reported_by_screen():
     h.press((0x4203, 13))  # страница без полей от сервиса
     assert h.screen.page == 13
     assert h.sent == []
+
+
+def test_display_name():
+    assert display_name("dir/cube.gcode") == "cube"
+    assert display_name("part.") == "part"
+    assert display_name(".gcode") == ".gcode"
+    assert display_name('say "hi".gcode') == "say 'hi'"
 
 
 def test_service_version_from_pyproject():

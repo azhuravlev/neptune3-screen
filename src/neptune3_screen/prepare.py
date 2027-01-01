@@ -14,6 +14,7 @@ from .core import (
     BLUE,
     CAPTION,
     DIM,
+    LEVEL_PRESET,
     NOZZLE,
     TEXT,
     TILE,
@@ -28,13 +29,12 @@ log = logging.getLogger(__name__)
 PREPARE_PAGE, FILAMENT_PAGE, POSITIONS_PAGE = 66, 71, 72
 TEMPSET_PAGE = 32  # пресеты (Settings → Temperature presets)
 PREPARE_PAGES = {1: "premove", 2: "pretemp", 3: "filament", 4: "positions"}
-FILAMENT_PRESETS = 4  # PLA, ABS, PETG, TPU
+FILAMENT_PRESETS = LEVEL_PRESET  # PLA, ABS, PETG, TPU
 LENGTHS = {21: 10, 22: 50, 23: 100}
 PURGE = 50
 EXTRUDE_FEED = 300  # мм/мин = 5 мм/с
 POSITION_FEED = 6000
 POSITION_ROWS = 6
-LEVEL_PRESET = 4
 UNIT_STEPS = {5: 1, 6: 5, 7: 10}
 AXIS_STEPS = {1: 0.1, 2: 1.0, 3: 10.0}
 AXIS_FEED = {"X": 3000, "Y": 3000, "Z": 600}
@@ -51,6 +51,11 @@ KEY_Z_MOVE = 0x104C
 KEY_STORE_MEMORY = 0x1098
 KEY_PRESET_NOZZLE = 0x2200
 KEY_PRESET_BED = 0x2201
+
+
+def axis_words(axes: dict[str, float]) -> str:
+    """Позиция из конфига словами G-кода: `X10 Y200`."""
+    return " ".join(f"{a.upper()}{v:g}" for a, v in axes.items())
 
 
 class Prepare(Dialog):
@@ -176,8 +181,7 @@ class Prepare(Dialog):
         names = self.position_names()
         for i in range(POSITION_ROWS):
             if i < len(names):
-                axes = self.config.positions[names[i]]
-                coords = " ".join(f"{a.upper()}{v:g}" for a, v in axes.items())
+                coords = axis_words(self.config.positions[names[i]])
                 text = f" {names[i]}\\r {coords}"
             else:
                 text = (
@@ -196,8 +200,7 @@ class Prepare(Dialog):
             return False
         names = self.position_names()
         if value <= len(names) and self.print_state() not in ACTIVE_PRINT:
-            axes = self.config.positions[names[value - 1]]
-            move = " ".join(f"{a.upper()}{v:g}" for a, v in axes.items())
+            move = axis_words(self.config.positions[names[value - 1]])
             self.gcode(f"{self.home_first()}G90\nG1 {move} F{POSITION_FEED}")
         return True
 
@@ -295,8 +298,7 @@ class Prepare(Dialog):
     def on_store_memory(self, value: int) -> bool:
         if value != 0xF1:
             return False
-        self.presets = [list(p) for p in self.default_presets]
-        self.save_state()
+        self.reset_presets()
         return True
 
     def load_state(self) -> None:

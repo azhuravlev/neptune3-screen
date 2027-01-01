@@ -14,8 +14,10 @@ from .core import (
     GREEN,
     NOZZLE,
     RED,
+    TILE_RGB,
     Handler,
     display_name,
+    quoted,
 )
 from .dialog import Button, Dialog
 from .files import read_preview
@@ -27,6 +29,7 @@ PRINT_PAGE, SAVER_PAGE, FINISH_PAGE = 19, 23, 24
 SAVER_INTERVAL = 10.0  # с между обновлениями заставки
 THUMB_BACKGROUND = (20, 23, 28)  # фон страниц n3s-3 под миниатюрой 160
 PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
+LIST_SIZE, LIST_COLORS = 52, 128
 TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
 LAYER_HOLD = 2.0  # с: больший слой по Z принимается, если держится столько
 PAUSE_ICON, RESUME_ICON = 209, 210
@@ -57,6 +60,17 @@ def png_colpic(
     except OSError:
         return None
     return thumbnail(path, mtime, size, background, colors)
+
+
+def list_colpic(path: Path) -> str | None:
+    """Миниатюра строки списка (файлы, главная) на фоне плитки."""
+    return png_colpic(path, LIST_SIZE, LIST_COLORS, TILE_RGB)
+
+
+def preview_colpic(path: Path) -> str | None:
+    """ColPic 160: наибольшая PNG в заголовке G-кода, иначе `;simage:`."""
+    text = png_colpic(path, PREVIEW_SIZE, PREVIEW_COLORS)
+    return text or "".join(read_preview(path)) or None
 
 
 def hours_minutes(seconds: float) -> str:
@@ -101,14 +115,25 @@ class Printing(Dialog):
 
     # Слой: print_stats.info, а без него по Z, как во Fluidd (getPrintLayer)
 
+    def layer_info(self) -> dict:
+        """print_stats.info от SET_PRINT_STATS_INFO: current_layer, total_layer."""
+        return self.get("print_stats", "info", {}) or {}
+
+    def gcode_z(self) -> float:
+        return self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
+
+    def until_text(self, seconds: float) -> str:
+        """Часы окончания через seconds: `14:05`."""
+        return (self.now() + timedelta(seconds=seconds)).strftime("%H:%M")
+
     def total_layers(self) -> int:
-        info = self.get("print_stats", "info", {}) or {}
+        info = self.layer_info()
         return int(info.get("total_layer") or self.print_meta.get("layer_count") or 0)
 
     def layer_by_z(self) -> int:
         height = self.print_meta.get("layer_height") or 0
         first = self.print_meta.get("first_layer_height") or height
-        z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
+        z = self.gcode_z()
         # print_duration идёт с первой экструзии: стартовый G-код с подъёмом
         # сопла (Z 10 при прогреве) иначе дал бы последний слой, а он не убывает
         printing = self.get("print_stats", "print_duration", 0) > 0
@@ -120,7 +145,7 @@ class Printing(Dialog):
 
     def update_layer(self) -> None:
         """Слой по Z растёт, только если держится LAYER_HOLD: z-hop его не сдвигает."""
-        info = self.get("print_stats", "info", {}) or {}
+        info = self.layer_info()
         if info.get("current_layer"):
             self.layer = int(info["current_layer"])
             self.check_pause_layer()
@@ -150,7 +175,7 @@ class Printing(Dialog):
         except ValueError:
             log.info("pause at layer: not a number %r", text)
             return
-        if self.print_state() in ("printing", "paused") and layer > self.layer:
+        if self.print_state() in ACTIVE_PRINT and layer > self.layer:
             self.pause_layer = layer
 
     def layer_text(self) -> str:
@@ -166,7 +191,7 @@ class Printing(Dialog):
         """Текст и цвет строки состояния; M117 заменяет текст, цвет остаётся."""
         state = self.print_state()
         if self.alert:
-            return self.alert.replace('"', "'"), RED
+            return quoted(self.alert), RED
         if self.get("webhooks", "state", "ready") != "ready":
             text, color = "Error", RED
         elif state == "printing":
@@ -179,10 +204,10 @@ class Printing(Dialog):
         else:
             text, color = "Ready", GREEN
         message = self.get("display_status", "message", "") or ""
-        return (message or text).replace('"', "'"), color
+        return quoted(message or text), color
 
     def on_print_state(self, old: str, new: str) -> None:
-        if new not in ("printing", "paused"):
+        if new not in ACTIVE_PRINT:
             self.pause_layer = 0  # пауза на слое живёт до конца печати
         if new == "printing" and old != "paused":
             self.show_print_start()
@@ -226,7 +251,7 @@ class Printing(Dialog):
             self.print_meta = meta
 
     def show_print_page(self) -> None:
-        if self.print_state() not in ("printing", "paused"):
+        if self.print_state() not in ACTIVE_PRINT:
             return
         text, color = self.status_line()
         self.send(f'printpause.tstatus.txt="{text}"')
@@ -236,12 +261,9 @@ class Printing(Dialog):
         self.send(f"printpause.printprocess.val={self.progress()}")
         self.send(f'printpause.printvalue.txt="{self.progress()}%"')
         left = self.remaining()
-        until = (self.now() + timedelta(seconds=left)).strftime("%H:%M")
-        self.send(
-            f'printpause.printtime.txt="left {hours_minutes(left)} · until {until}"'
-        )
-        z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
-        parts = [p for p in (self.layer_text(), f"Z {z:.1f}") if p]
+        time_text = f"left {hours_minutes(left)} · until {self.until_text(left)}"
+        self.send(f'printpause.printtime.txt="{time_text}"')
+        parts = [p for p in (self.layer_text(), f"Z {self.gcode_z():.1f}") if p]
         self.send(f'printpause.tlayer.txt="{" · ".join(parts)}"')
         # текущая крупно, цель мелко под ней: «212/220» целиком не влезал в плитку
         for heater, field in ((NOZZLE, "nozzle"), (BED, "bed")):
@@ -277,17 +299,15 @@ class Printing(Dialog):
         if not self.page_fresh and now - self.saver_at < SAVER_INTERVAL:
             return
         self.saver_at = now
-        until = (self.now() + timedelta(seconds=self.remaining())).strftime("%H:%M")
         self.send(f'saver.tpct.txt="{self.progress()}%"')
-        self.send(f'saver.tuntil.txt="until {until}"')
+        self.send(f'saver.tuntil.txt="until {self.until_text(self.remaining())}"')
         self.send(f'saver.tlayer.txt="{self.layer_text()}"')
 
     # Print again: последний напечатанный файл
 
     def last_file(self) -> str:
         """Последний напечатанный файл, если он ещё есть."""
-        name = self.get("print_stats", "filename", "") or ""
-        return name if name and (self.gcodes_dir / name).is_file() else ""
+        return self.existing_gcode(self.get("print_stats", "filename", "") or "")
 
     def open_last_file(self) -> None:
         """askprint для последнего файла; открывает раздел файлов (Library)."""
@@ -371,28 +391,20 @@ class Printing(Dialog):
         else:
             self.send(f"{cp}.aph=0")
 
-    async def preview_colpic(self, path: Path) -> str | None:
-        """ColPic 160: наибольшая PNG в заголовке G-кода, иначе `;simage:`."""
-        text = await asyncio.to_thread(png_colpic, path, PREVIEW_SIZE, PREVIEW_COLORS)
-        return text or "".join(read_preview(path)) or None
-
     async def load_preview(self, path: Path) -> bool:
         """Миниатюра файла в глобальной printpause.va1; повторно та же не шлётся."""
         async with self.preview_lock:
             if path != self.preview_path:
-                text = await self.preview_colpic(path)
+                text = await asyncio.to_thread(preview_colpic, path)
                 self.preview_path = None
                 await self.send_text("printpause.va1.txt", text or "")
                 self.preview_path, self.preview_ok = path, bool(text)
             return self.preview_ok
 
-    async def preview(self, path: Path) -> None:
+    async def preview(self, path: Path, cp: str = "printpause.cp0") -> None:
+        """Миниатюра в буфере cp: printpause.cp0 или askprint.cp0."""
         shown = await self.load_preview(path)
-        self.show_picture("printpause.cp0", "printpause.va1.txt", shown)
-
-    async def askprint_preview(self, path: Path) -> None:
-        shown = await self.load_preview(path)
-        self.show_picture("askprint.cp0", "printpause.va1.txt", shown)
+        self.show_picture(cp, "printpause.va1.txt", shown)
 
     # Действия
 

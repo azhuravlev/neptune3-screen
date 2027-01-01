@@ -15,6 +15,7 @@ from .core import TEXT, TILE, Core, Handler
 DIALOG_PAGE = 12
 KEY_DIALOG = 0x5004
 BUTTONS = 3
+ONE_LINE = str.maketrans({'"': "'", "\n": " "})  # текст поля без переносов
 
 
 @dataclass
@@ -44,14 +45,13 @@ class Dialog(Core):
         self.send("page dialog")
 
     def show_dialog(self) -> None:
-        clean = str.maketrans({'"': "'", "\n": " "})
-        self.send(f'dialog.ttitle.txt="{self.dialog_title.translate(clean)}"')
-        self.send(f'dialog.ttext.txt="{self.dialog_text.translate(clean)}"')
+        self.send(f'dialog.ttitle.txt="{self.dialog_title.translate(ONE_LINE)}"')
+        self.send(f'dialog.ttext.txt="{self.dialog_text.translate(ONE_LINE)}"')
         for i in range(BUTTONS):
             name = f"b{i + 1}"
             if i < len(self.dialog_buttons):
                 button = self.dialog_buttons[i]
-                self.send(f'dialog.{name}.txt="{button.label.translate(clean)}"')
+                self.send(f'dialog.{name}.txt="{button.label.translate(ONE_LINE)}"')
                 self.send(f"dialog.{name}.bco={button.color}")
                 self.send(f"dialog.{name}.pco={TEXT}")
                 self.send(f"vis {name},1")

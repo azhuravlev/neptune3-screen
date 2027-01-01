@@ -6,6 +6,7 @@
 
 import asyncio
 import logging
+import os
 import time
 import tomllib
 from collections import deque
@@ -18,6 +19,7 @@ from .config import Config
 from .gcodemeta import read_metadata
 from .moonraker import Moonraker
 from .protocol import Touch
+from .thumbs import rgb565
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +27,8 @@ ACTIVE_PRINT = ("printing", "paused")
 NAME_MAX = 39
 # PLA, ABS, PETG, TPU и LEVEL (прогрев перед калибровкой): (сопло, стол)
 DEFAULT_PRESETS = ((200, 60), (240, 80), (220, 60), (200, 50), (140, 60))
+LEVEL_PRESET = 4  # до него — пресеты филамента
+ICON_JOURNAL, ICON_WARNING = 267, 249  # значки строки состояния главной
 DEFAULT_GCODES = Path("~/printer_data/gcodes").expanduser()
 NOZZLE, BED = "extruder", "heater_bed"
 
@@ -43,17 +47,17 @@ GcodeDone = Callable[[str | None], None]
 Handler = Callable[[int], bool | None]
 
 
-def rgb565(r: int, g: int, b: int) -> int:
-    return (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
-
-
-# Цвета n3s-3 (design: «Стиль без фоновых картинок»)
-TILE = rgb565(40, 46, 56)
+# Цвета n3s-3 (design: «Стиль без фоновых картинок»); RGB нужен миниатюрам и карте
+TILE_RGB = (40, 46, 56)
+GREEN_RGB = (46, 160, 67)
+BLUE_RGB = (47, 129, 247)
+RED_RGB = (220, 53, 69)
+TILE = rgb565(*TILE_RGB)
 TEXT = rgb565(230, 233, 238)
-GREEN = rgb565(46, 160, 67)
+GREEN = rgb565(*GREEN_RGB)
 AMBER = rgb565(240, 160, 32)
-BLUE = rgb565(47, 129, 247)
-RED = rgb565(220, 53, 69)
+BLUE = rgb565(*BLUE_RGB)
+RED = rgb565(*RED_RGB)
 CAPTION = rgb565(150, 158, 170)
 DIM = rgb565(90, 96, 106)  # недоступная кнопка
 
@@ -63,9 +67,15 @@ def truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 2] + ".."
 
 
+def quoted(text: str) -> str:
+    """Текст для `.txt="…"`: двойная кавычка закрыла бы строку команды."""
+    return text.replace('"', "'")
+
+
 def display_name(filename: str) -> str:
-    name = Path(filename).stem.replace('"', "'")
-    return truncate(name, NAME_MAX)
+    # не Path.stem: у «part.» он оставляет точку, splitext её убирает
+    stem = os.path.splitext(Path(filename).name)[0]  # noqa: PTH122
+    return truncate(quoted(stem), NAME_MAX)
 
 
 def page_count(total: int, rows: int) -> int:
@@ -78,6 +88,16 @@ def scroll(top: int, total: int, rows: int, down: bool) -> int:
     if down:
         return top + rows if top + rows < total else top
     return max(top - rows, 0)
+
+
+def last_top(top: int, total: int, rows: int) -> int:
+    """Первая строка, не дальше последней страницы укоротившегося списка."""
+    return min(top, max(page_count(total, rows) - 1, 0) * rows)
+
+
+def page_label(top: int, total: int, rows: int) -> str:
+    """`2/5` для строки номера страницы; пустой список — пусто."""
+    return f"{top // rows + 1}/{page_count(total, rows)}" if total else ""
 
 
 def service_version() -> str:
@@ -270,12 +290,20 @@ class Core:
     def save_state(self) -> None:
         """Пресеты и история печатей в файл состояния; делает Prepare."""
 
+    def reset_presets(self) -> None:
+        self.presets = [list(p) for p in self.default_presets]
+        self.save_state()
+
+    def existing_gcode(self, name: str) -> str:
+        """name, если такой файл есть в каталоге G-кодов, иначе пусто."""
+        return name if name and (self.gcodes_dir / name).is_file() else ""
+
     def open_macros(self, back: str) -> None:
         """Список макросов с возвратом на back; делает Messages."""
 
     def journal_icon(self) -> int:
         """Значок журнала в строке состояния главной; делает Messages."""
-        return 267
+        return ICON_JOURNAL
 
     def homed(self) -> bool:
         return "xyz" in self.get("toolhead", "homed_axes", "")
@@ -329,12 +357,12 @@ class Core:
         return self._collect("page_keys")
 
     def on_shared(self, value: int) -> bool:
-        handler = self.page_handlers().get(self.page) if self.page is not None else None
+        handler = self.page_handlers().get(self.page)
         return handler is not None and handler(value) is not False
 
     def show_page(self) -> None:
         """Поля показанной страницы; другим страницам ничего не шлём."""
-        view = self.page_views().get(self.page) if self.page is not None else None
+        view = self.page_views().get(self.page)
         if view:
             view()
 

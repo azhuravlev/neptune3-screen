@@ -50,10 +50,6 @@ class Settings(Dialog):
         self.status[self.sensor]["enabled"] = enable
         self.show_settings()
 
-    def reset_presets(self) -> None:
-        self.presets = [list(p) for p in self.default_presets]
-        self.save_state()
-
     def on_settings(self, value: int) -> bool:
         if value == 0:
             self.send("page main")

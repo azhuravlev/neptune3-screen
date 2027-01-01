@@ -1,6 +1,6 @@
 """Страница objects: список exclude_object и исключение детали с подтверждением."""
 
-from .core import RED, Handler
+from .core import RED, Handler, last_top, page_label, scroll
 from .dialog import Button, Dialog
 
 OBJECTS_PAGE = 68  # кнопки — общий адрес 0x5008
@@ -25,7 +25,7 @@ class Objects(Dialog):
 
     def show_objects(self) -> None:
         names = self.object_names()
-        self.objects_top = min(self.objects_top, max(len(names) - 1, 0) // ROWS * ROWS)
+        self.objects_top = last_top(self.objects_top, len(names), ROWS)
         excluded = self.excluded()
         current = self.get("exclude_object", "current_object", None)
         rows = [
@@ -35,18 +35,15 @@ class Objects(Dialog):
         for i in range(ROWS):
             text = f" {rows[i]}" if i < len(rows) else ""  # отступ от края строки
             self.send(f'objects.b{i + 1}.txt="{text}"')
-        pages = (len(names) + ROWS - 1) // ROWS
-        page = f"{self.objects_top // ROWS + 1}/{pages}" if pages else ""
-        self.send(f'objects.tpage.txt="{page}"')
+        label = page_label(self.objects_top, len(names), ROWS)
+        self.send(f'objects.tpage.txt="{label}"')
 
     def exclude(self, name: str) -> None:
         self.gcode(f"EXCLUDE_OBJECT NAME={name}")
         excluded = self.excluded()
         if name not in excluded:  # отметка сразу, не дожидаясь подписки
-            self.status.setdefault("exclude_object", {})["excluded_objects"] = [
-                *excluded,
-                name,
-            ]
+            state = self.status.setdefault("exclude_object", {})
+            state["excluded_objects"] = [*excluded, name]
 
     def on_objects(self, value: int) -> bool:
         names = self.object_names()
@@ -66,11 +63,8 @@ class Objects(Dialog):
                     ],
                 )
                 return True
-        elif value == 7:
-            self.objects_top = max(self.objects_top - ROWS, 0)
-        elif value == 8:
-            if self.objects_top + ROWS < len(names):
-                self.objects_top += ROWS
+        elif value in (7, 8):
+            self.objects_top = scroll(self.objects_top, len(names), ROWS, value == 8)
         else:
             return False
         self.show_objects()

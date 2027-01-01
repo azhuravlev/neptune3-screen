@@ -2,9 +2,22 @@
 
 import logging
 
-from .core import AMBER, BLUE, KEY_NUMBER, RED, TILE, Handler, page_count, scroll
+from .core import (
+    AMBER,
+    BLUE,
+    ICON_JOURNAL,
+    ICON_WARNING,
+    KEY_NUMBER,
+    RED,
+    TILE,
+    Handler,
+    last_top,
+    page_label,
+    quoted,
+    scroll,
+)
 from .dialog import DIALOG_PAGE, Button, Dialog
-from .moonraker import MoonrakerError
+from .moonraker import Moonraker, MoonrakerError
 from .protocol import Console
 
 log = logging.getLogger(__name__)
@@ -13,7 +26,6 @@ JOURNAL_PAGE, ERROR_PAGE, MACRO_PAGE = 67, 69, 84
 MACRO_ROWS = 6
 JOURNAL_ROWS = 6
 MESSAGE_MAX = 300  # символов текста ошибки на странице error
-ICON_JOURNAL, ICON_WARNING = 267, 249  # значки строки состояния главной
 PROMPT = "// action:prompt_"
 BUTTON_COLORS = {"primary": BLUE, "error": RED, "warning": AMBER}
 
@@ -42,7 +54,8 @@ def hint_for(message: str) -> str:
 
 
 def clean(text: str) -> str:
-    return text.replace('"', "'").replace("\r", "").replace("\n", "\\r")
+    """Многострочный текст: переводы строк — перенос TJC `\\r`."""
+    return quoted(text).replace("\r", "").replace("\n", "\\r")
 
 
 class Messages(Dialog):
@@ -85,9 +98,7 @@ class Messages(Dialog):
         if self.page_fresh:
             self.unread, self.alert = False, ""
         entries = list(self.journal)
-        self.journal_top = min(
-            self.journal_top, max(len(entries) - 1, 0) // JOURNAL_ROWS * JOURNAL_ROWS
-        )
+        self.journal_top = last_top(self.journal_top, len(entries), JOURNAL_ROWS)
         for i in range(JOURNAL_ROWS):
             n = self.journal_top + i
             if n < len(entries):
@@ -96,22 +107,16 @@ class Messages(Dialog):
             else:
                 line = "No messages" if not entries and i == 0 else ""
             self.send(f'journal.e{i + 1}.txt="{clean(line)[:MESSAGE_MAX]}"')
-        pages = (len(entries) + JOURNAL_ROWS - 1) // JOURNAL_ROWS
-        self.send(
-            f'journal.tpage.txt="{self.journal_top // JOURNAL_ROWS + 1}/{pages}"'
-            if pages
-            else 'journal.tpage.txt=""'
-        )
+        label = page_label(self.journal_top, len(entries), JOURNAL_ROWS)
+        self.send(f'journal.tpage.txt="{label}"')
 
     def on_journal(self, value: int) -> bool:
         if value == 0:
             self.send("page main")
-        elif value == 7:
-            self.journal_top = max(self.journal_top - JOURNAL_ROWS, 0)
-            self.show_journal()
-        elif value == 8:
-            if self.journal_top + JOURNAL_ROWS < len(self.journal):
-                self.journal_top += JOURNAL_ROWS
+        elif value in (7, 8):
+            self.journal_top = scroll(
+                self.journal_top, len(self.journal), JOURNAL_ROWS, value == 8
+            )
             self.show_journal()
         else:
             return False
@@ -183,15 +188,13 @@ class Messages(Dialog):
 
     def reboot_host(self) -> None:
         if self.moonraker is not None:
-            moonraker = self.moonraker
+            self.spawn(self.reboot(self.moonraker))
 
-            async def reboot() -> None:
-                try:
-                    await moonraker.reboot()
-                except MoonrakerError as e:
-                    log.warning("reboot: %s", e)
-
-            self.spawn(reboot())
+    async def reboot(self, moonraker: Moonraker) -> None:
+        try:
+            await moonraker.reboot()
+        except MoonrakerError as e:
+            log.warning("reboot: %s", e)
 
     def on_error(self, value: int) -> bool:
         if value == 1:
@@ -243,8 +246,9 @@ class Messages(Dialog):
         for i in range(MACRO_ROWS):
             name = f"  {shown[i]}" if i < len(shown) else ""
             self.send(f'macro.tn{i}.txt="{name}"')
-        pages = max(page_count(len(self.macros), MACRO_ROWS), 1)
-        self.send(f'macro.tpage.txt="{self.macro_top // MACRO_ROWS + 1}/{pages}"')
+        # пустой список — «1/1», как одна пустая страница
+        label = page_label(self.macro_top, max(len(self.macros), 1), MACRO_ROWS)
+        self.send(f'macro.tpage.txt="{label}"')
 
     def on_macro(self, value: int) -> bool:
         """0 назад, 1..6 строка (подтверждение и запуск), 7/8 листание."""
@@ -294,9 +298,12 @@ class Messages(Dialog):
         command, _, arg = line.partition(" ")
         if command == "begin":
             self.prompt = {"title": arg, "text": [], "buttons": []}
-        elif self.prompt is None:
-            if command == "end" and self.page == DIALOG_PAGE:
+        elif command == "end":
+            self.prompt = None
+            if self.page == DIALOG_PAGE:
                 self.close_dialog()
+        elif self.prompt is None:
+            return  # строки вне begin…end
         elif command == "text":
             self.prompt["text"].append(arg)
         elif command in ("button", "footer_button"):
@@ -304,10 +311,6 @@ class Messages(Dialog):
             self.prompt["buttons"].append((label, gcode or label, style))
         elif command == "show":
             self.show_prompt(self.prompt)
-        elif command == "end":
-            self.prompt = None
-            if self.page == DIALOG_PAGE:
-                self.close_dialog()
 
     def show_prompt(self, prompt: dict) -> None:
         buttons = prompt["buttons"]

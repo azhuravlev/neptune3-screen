@@ -14,15 +14,13 @@ from .core import (
     truncate,
 )
 from .library import Library
-from .printing import png_colpic
+from .printing import list_colpic
 
 MAIN_PAGE = 1
 KEY_MAIN = 0x5001
 SECTIONS = {4: "files", 5: "prepare", 7: "set", 14: "calib"}
 FAVORITES = 4
 FAV_CHARS = 8  # столько символов 16 px влезает в кнопку макроса без переноса
-LIST_SIZE, LIST_COLORS = 52, 128
-TILE_RGB = (40, 46, 56)
 
 
 class Dashboard(Library):
@@ -84,10 +82,7 @@ class Dashboard(Library):
         """
         text = None
         if name:
-            path = self.gcodes_dir / name
-            text = await asyncio.to_thread(
-                png_colpic, path, LIST_SIZE, LIST_COLORS, TILE_RGB
-            )
+            text = await asyncio.to_thread(list_colpic, self.gcodes_dir / name)
         await self.send_text("main.thv.txt", text or "")
         if self.page == MAIN_PAGE:
             self.show_picture("main.cpl", "main.thv.txt", bool(text))
