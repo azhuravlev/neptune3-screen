@@ -82,6 +82,9 @@ def test_printing():
     assert 'printpause.printvalue.txt="42%"' in h.sent
     assert 'printpause.printtime.txt="left 0:12 · until 14:12"' in h.sent
     assert 'printpause.tlayer.txt="layer 57/218 · Z 11.4"' in h.sent
+    assert 'printpause.nozzletemp.txt="25°"' in h.sent  # текущая крупно
+    assert 'printpause.nozzlet.txt="» 0"' in h.sent  # цель мелко
+    assert 'printpause.bedt.txt="» 60"' in h.sent
     assert 'printpause.tspeed.txt="S 100% \\rF 95% "' in h.sent
     assert 'printpause.tfan.txt="100% "' in h.sent
     assert 'printpause.tstatus.txt="Printing 42% · 0:12"' in h.sent

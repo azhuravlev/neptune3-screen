@@ -5,6 +5,7 @@ from .core import (
     AMBER,
     BED,
     BLUE,
+    CAPTION,
     GREEN,
     NOZZLE,
     RED,
@@ -172,10 +173,17 @@ class Calibration(Dialog):
             matrix = self.get("bed_mesh", "mesh_matrix", None) or []
         return matrix if matrix and matrix[0] else []
 
+    def show_profile(self) -> None:
+        """Строка профиля: после загрузки с экрана — зелёное «<имя> loaded», иначе имя."""
+        if self.mesh_loaded:
+            self.send(f'mesh.tprof.txt="{self.mesh_loaded} loaded"')
+            self.send(f"mesh.tprof.pco={GREEN}")
+        else:
+            name = self.get("bed_mesh", "profile_name", "") or ""
+            self.send(f'mesh.tprof.txt="{name}"')
+            self.send(f"mesh.tprof.pco={CAPTION}")
+
     def show_mesh(self) -> None:
-        if self.page_fresh:
-            loaded = f"{self.mesh_loaded} loaded to printer" if self.mesh_loaded else ""
-            self.send(f'mesh.tloaded.txt="{loaded}"')
         matrix = self.mesh_matrix()
         if not self.page_fresh and matrix == self.mesh_drawn:
             return
@@ -184,7 +192,7 @@ class Calibration(Dialog):
             self.page_fresh is False
         ):  # карта сменилась на показанной странице: стереть старую
             self.send("ref 0")
-        self.send(f'mesh.tprof.txt="{self.get("bed_mesh", "profile_name", "") or ""}"')
+        self.show_profile()
         if not matrix:
             self.send('mesh.tstats.txt="No mesh"')
             return

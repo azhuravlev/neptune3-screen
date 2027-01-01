@@ -243,9 +243,10 @@ class Printing(Dialog):
         z = self.get("gcode_move", "gcode_position", [0.0, 0.0, 0.0])[2]
         parts = [p for p in (self.layer_text(), f"Z {z:.1f}") if p]
         self.send(f'printpause.tlayer.txt="{" · ".join(parts)}"')
-        for heater, field in ((NOZZLE, "nozzletemp"), (BED, "bedtemp")):
-            temps = f"{self.temperature(heater)}/{self.target(heater)}"
-            self.send(f'printpause.{field}.txt="{temps} "')
+        # текущая крупно, цель мелко под ней: «212/220» целиком не влезал в плитку
+        for heater, field in ((NOZZLE, "nozzle"), (BED, "bed")):
+            self.send(f'printpause.{field}temp.txt="{self.temperature(heater)}°"')
+            self.send(f'printpause.{field}t.txt="» {self.target(heater)}"')
         speed = round(self.get("gcode_move", "speed_factor", 1.0) * 100)
         flow = round(self.get("gcode_move", "extrude_factor", 1.0) * 100)
         self.send(f'printpause.tspeed.txt="S {speed}% \\rF {flow}% "')
@@ -340,8 +341,9 @@ class Printing(Dialog):
             return
         total = self.total_layers()
         now = f"now {self.layer or '-'} of {total}" if total else f"now {self.layer}"
-        # ttitle глобальная, как mode: page kbd_num её не сбрасывает
-        self.send(f'kbd_num.ttitle.txt="Pause at layer ({now})"')
+        # ttitle глобальная, как mode: page kbd_num её не сбрасывает; \r — перенос
+        # строки TJC, иначе экран рвёт фразу посреди «57 of 218»
+        self.send(f'kbd_num.ttitle.txt="Pause at layer\\r{now}"')
         self.send("kbd_num.mode.val=1")
         self.send("page kbd_num")
 

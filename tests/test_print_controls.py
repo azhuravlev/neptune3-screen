@@ -143,7 +143,7 @@ def test_pause_at_layer():
     h.screen.update_layer()
     h.press((PRINT, 10))
     assert h.sent[-3:] == [
-        'kbd_num.ttitle.txt="Pause at layer (now 100 of 218)"',
+        'kbd_num.ttitle.txt="Pause at layer\\rnow 100 of 218"',
         "kbd_num.mode.val=1",
         "page kbd_num",
     ]

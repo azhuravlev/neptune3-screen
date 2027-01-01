@@ -62,13 +62,16 @@ def test_load_hot_profile():
     hot = [[v + 0.1 for v in row] for row in MESH_6]
     h.sent.clear()
     h.press((PAGE, 61))
-    assert 'mesh.tloaded.txt="default-hot loaded to printer"' in h.sent
+    assert 'mesh.tprof.txt="default-hot loaded"' in h.sent
+    assert f"mesh.tprof.pco={GREEN}" in h.sent
     h.screen.update_status(
         {"bed_mesh": {"profile_name": "default-hot", "probed_matrix": hot}}
     )
     h.sent.clear()
     h.screen.show_page()  # refresh: карта сменилась, перерисовать
     assert len(fills(h)) == 36
+    assert 'mesh.tprof.txt="default-hot loaded"' in h.sent  # пока mesh открыта
+    h.press((SHARED, 0), (PAGE, 61))  # ушли в calib и вернулись
     assert 'mesh.tprof.txt="default-hot"' in h.sent
 
 

@@ -26,6 +26,7 @@ from .dialog import Button, Dialog
 log = logging.getLogger(__name__)
 
 PREPARE_PAGE, FILAMENT_PAGE, POSITIONS_PAGE = 66, 71, 72
+TEMPSET_PAGE = 32  # пресеты (Settings → Temperature presets)
 PREPARE_PAGES = {1: "premove", 2: "pretemp", 3: "filament", 4: "positions"}
 FILAMENT_PRESETS = 4  # PLA, ABS, PETG, TPU
 LENGTHS = {21: 10, 22: 50, 23: 100}
@@ -64,7 +65,17 @@ class Prepare(Dialog):
         }
 
     def pages(self) -> dict:
-        return {FILAMENT_PAGE: self.show_filament, POSITIONS_PAGE: self.show_positions}
+        return {
+            FILAMENT_PAGE: self.show_filament,
+            POSITIONS_PAGE: self.show_positions,
+            TEMPSET_PAGE: self.show_tempset,
+        }
+
+    def show_tempset(self) -> None:
+        """Пресеты в строках tempset: «200° / 60°»; меняются только правкой пресета."""
+        if self.page_fresh:
+            for i, (nozzle, bed) in enumerate(self.presets):
+                self.send(f'tempset.tv{i}.txt="{nozzle}° / {bed}°"')
 
     # Раздел prepare
 
