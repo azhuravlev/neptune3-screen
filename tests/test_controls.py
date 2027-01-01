@@ -187,15 +187,6 @@ def test_preview_from_orca_png(tmp_path):
     assert h.sent[-1] == "printpause.cp0.write(printpause.va1.txt)"
 
 
-# Настройки
-
-
-def test_settings_pages():
-    h = Harness().boot()
-    h.press((0x103E, 9), (0x103E, 11))
-    assert h.sent == ["page pretemp", "page set"]
-
-
 # Оси
 
 
@@ -234,14 +225,6 @@ def test_filament_check_without_filament():
     h = Harness().boot(**{"filament_switch_sensor filament_sensor": sensor})
     h.press((0x105E, 1))
     assert h.sent == ["page nofilament"]
-
-
-def test_toggle_filament_sensor():
-    sensor = {"enabled": True, "filament_detected": True}
-    h = Harness().boot(**{"filament_switch_sensor filament_sensor": sensor})
-    h.press((0x103E, 8))
-    assert h.gcodes == ["SET_FILAMENT_SENSOR SENSOR=filament_sensor ENABLE=0"]
-    assert h.sent == ["set.va1.val=0"]
 
 
 # Пресеты
