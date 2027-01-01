@@ -3,8 +3,7 @@
 from .core import RED, Handler
 from .dialog import Button, Dialog
 
-OBJECTS_PAGE = 68
-KEY_OBJECTS = 0x5008
+OBJECTS_PAGE = 68  # кнопки — общий адрес 0x5008
 ROWS = 6
 HINT = "No objects.\\r Enable Label objects in slicer"  # экран переносит по буквам
 
@@ -12,8 +11,8 @@ HINT = "No objects.\\r Enable Label objects in slicer"  # экран перен�
 class Objects(Dialog):
     objects_top = 0  # первая строка на экране
 
-    def register(self) -> dict[int, Handler]:
-        return {KEY_OBJECTS: self.on_objects}
+    def page_keys(self) -> dict[int, Handler]:
+        return {OBJECTS_PAGE: self.on_objects}
 
     def pages(self) -> dict:
         return {OBJECTS_PAGE: self.show_objects}

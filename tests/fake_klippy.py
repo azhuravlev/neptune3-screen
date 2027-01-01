@@ -12,6 +12,7 @@ class FakeKlippy:
         self.status = status or {"webhooks": {"state": "ready"}}
         self.commands: list[str] = []
         self.gcodes: list[str] = []
+        self.webhooks: list[str] = []  # printer/restart и прочие вызовы без G-кода
         self.gcode_errors: set[str] = set()
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         # как экран отвечает на page boot: 2 — n3s-3, 1 — n3s-1/2, None — сток молчит
@@ -102,4 +103,6 @@ class FakeKlippy:
             return {"bytes_sent": len(data)}
         if method == "gcode/script":
             self.gcodes.append(params["script"])
+        if method.startswith("printer/"):
+            self.webhooks.append(method)
         return {}

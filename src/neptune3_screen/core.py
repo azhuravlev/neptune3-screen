@@ -9,6 +9,7 @@ import logging
 import os
 import time
 import tomllib
+from collections import deque
 from collections.abc import Callable, Coroutine
 from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -32,12 +33,9 @@ KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot ш
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
 KEY_NUMBER = 0x4204  # число с kbd_num в режиме 1 (кадр 42, как консоль)
 INTERFACE = 2  # n3s-3; n3s-1/2 шлют 1, сток — ничего
-
-GCODE_ERROR_PAGES = (
-    ("Probe triggered prior to movement", "err_probefail"),
-    ("No trigger on probe", "err_probefail"),
-    ("No trigger on", "err_homefail"),
-)
+JOURNAL_SIZE = 30
+# Адреса нескольких страниц: нажатие разбирает раздел показанной страницы (page_keys)
+SHARED_KEYS = (0x5006, 0x5007, 0x5008)
 
 GcodeDone = Callable[[str | None], None]
 Handler = Callable[[int], bool | None]
@@ -54,6 +52,8 @@ GREEN = rgb565(46, 160, 67)
 AMBER = rgb565(240, 160, 32)
 BLUE = rgb565(47, 129, 247)
 RED = rgb565(220, 53, 69)
+CAPTION = rgb565(150, 158, 170)
+DIM = rgb565(90, 96, 106)  # недоступная кнопка
 
 
 def display_name(filename: str) -> str:
@@ -97,9 +97,15 @@ class Core:
         filament_sensor: str = "filament_sensor",
         config: Config | None = None,
         moonraker: Moonraker | None = None,
+        webhook: Callable[[str], None] | None = None,
     ) -> None:
         self.config = config or Config()
         self.moonraker = moonraker
+        # printer/restart, printer/firmware_restart, printer/emergency_stop
+        if webhook is None:
+            webhook = lambda method: log.warning("no webhook %s", method)
+        self.webhook = webhook
+        self.klipper_version = ""
         self.clock: Callable[[], float] = time.monotonic  # подменяют тесты
         self.now: Callable[[], datetime] = datetime.now
         self._send = send
@@ -119,6 +125,11 @@ class Core:
         self.sensor = f"filament_switch_sensor {filament_sensor}"
         self.sensor_name = filament_sensor
         self.max_temp = {NOZZLE: float("inf"), BED: float("inf")}
+        self.min_extrude_temp = 170.0
+        self.bed_screws: list[
+            str
+        ] = []  # имена винтов [bed_screws] для ручной регулировки
+        self.has_screws_tilt = False
         self.status: dict[str, dict] = {}
         self.booted = False
         self.interface = 0  # из рукопожатия 0x4202
@@ -132,10 +143,22 @@ class Core:
         self.preset_select = 0
         self.axis_step = 1.0
         self.print_meta: dict = {}  # метаданные печатаемого файла из Moonraker
+        self.file_meta: dict[str, dict] = {}  # кэш метаданных файлов по имени
         self.layer = 0  # принятый номер слоя текущей печати
         self.layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
         self.pause_layer = 0  # пауза на этом слое; 0 — не задана
         self.tune_select = "nozzle"  # величина на странице tune
+        self.pid_targets: dict[str, int] = {}  # температура PID по нагревателю
+        self.alert = (
+            ""  # RESPOND TYPE=error: красным в строке состояния до открытия журнала
+        )
+        self.journal: deque[tuple[str, str]] = deque(
+            maxlen=JOURNAL_SIZE
+        )  # (HH:MM, текст)
+        self.warnings: set[str] = (
+            set()
+        )  # предупреждения Klipper и Moonraker, пока они есть
+        self.moonraker_warnings: set[str] = set()
         self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
         self.preview_ok = False
         self.preview_lock = asyncio.Lock()
@@ -168,8 +191,16 @@ class Core:
         return bool(self.get(self.sensor, "filament_detected", True))
 
     def set_settings(self, settings: dict[str, dict]) -> None:
-        """Пределы нагревателей из configfile.settings."""
+        """Пределы нагревателей и винты стола из configfile.settings."""
         self.max_temp = {h: float(settings[h]["max_temp"]) for h in (NOZZLE, BED)}
+        self.min_extrude_temp = float(settings[NOZZLE].get("min_extrude_temp", 170.0))
+        screws = settings.get("bed_screws", {})
+        self.bed_screws = [
+            screws.get(f"screw{i}_name", f"screw at {screws[f'screw{i}']}")
+            for i in range(1, 10)
+            if f"screw{i}" in screws
+        ]
+        self.has_screws_tilt = "screws_tilt_adjust" in settings
 
     def update_status(self, status: dict[str, dict]) -> None:
         old_state = self.print_state()
@@ -180,9 +211,13 @@ class Core:
         state = self.print_state()
         if state != old_state:
             self.on_print_state(old_state, state)
+        self.on_status(status)
 
     def on_print_state(self, old: str, new: str) -> None:
         """Смена состояния печати; разделы переопределяют."""
+
+    def on_status(self, changed: dict[str, dict]) -> None:
+        """Изменившиеся поля статуса Klipper; разделы переопределяют."""
 
     def on_number(self, text: str) -> None:
         """Число, набранное на kbd_num; разделы переопределяют."""
@@ -193,16 +228,29 @@ class Core:
 
     def gcode(self, script: str, then: Callable[[], None] | None = None) -> None:
         def done(error: str | None) -> None:
-            if error is None:
-                if then:
-                    then()
-                return
-            for needle, page in GCODE_ERROR_PAGES:
-                if needle in error:
-                    self.send(f"page {page}")
-                    return
+            if error is not None:
+                self.on_gcode_error(error)
+            elif then:
+                then()
 
         self._gcode(script, done)
+
+    def on_gcode_error(self, error: str) -> None:
+        """G-код вернул ошибку; разделы переопределяют (журнал, страница error)."""
+
+    def emergency_stop(self) -> None:
+        """E-stop с подтверждением; делает Messages."""
+
+    def journal_icon(self) -> int:
+        """Значок журнала в строке состояния главной; делает Messages."""
+        return 267
+
+    def homed(self) -> bool:
+        return "xyz" in self.get("toolhead", "homed_axes", "")
+
+    def home_first(self) -> str:
+        """`G28\\n`, если оси не в home: префикс для скриптов калибровки и позиций."""
+        return "" if self.homed() else "G28\n"
 
     def set_target(self, heater: str, value: float) -> None:
         value = int(clamp(value, 0, self.max_temp[heater]))
@@ -241,6 +289,14 @@ class Core:
         """Номер страницы n3s-3 -> функция, заполняющая её поля (`pages()`)."""
         return self._collect("pages")
 
+    def page_handlers(self) -> dict[int, Handler]:
+        """Номер страницы -> обработчик общего адреса (`page_keys()`)."""
+        return self._collect("page_keys")
+
+    def on_shared(self, value: int) -> bool:
+        handler = self.page_handlers().get(self.page) if self.page is not None else None
+        return handler is not None and handler(value) is not False
+
     def show_page(self) -> None:
         """Поля показанной страницы; другим страницам ничего не шлём."""
         view = self.page_views().get(self.page) if self.page is not None else None
@@ -252,6 +308,7 @@ class Core:
             KEY_HARDWARE_TEST: lambda v: v == 0x0F,  # предложение теста, игнорируем
             KEY_FIRMWARE: self.on_firmware,
             KEY_PAGE: self.on_page,
+            **dict.fromkeys(SHARED_KEYS, self.on_shared),
         }
 
     def on_firmware(self, value: int) -> bool:
