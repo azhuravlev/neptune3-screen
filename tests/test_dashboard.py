@@ -73,7 +73,8 @@ def test_status_touch_idle_does_nothing():
     h = main_shown(Harness().boot())
     h.sent.clear()
     h.press((0x5001, 1))
-    assert h.sent == [] and h.gcodes == []
+    assert h.sent == []
+    assert h.gcodes == []
 
 
 def test_light():
@@ -149,7 +150,8 @@ def test_macro_icons():
     assert 'main.fav0.txt=""' in h.sent  # иконка без подписи
     assert f"main.pfav0.pic={MACRO_ICONS['load']}" in h.sent
     assert "vis pfav0,1" in h.sent
-    assert 'main.fav1.txt="PARK"' in h.sent and "vis pfav1,0" in h.sent
+    assert 'main.fav1.txt="PARK"' in h.sent
+    assert "vis pfav1,0" in h.sent
 
 
 def test_default_favorites_skip_helpers():

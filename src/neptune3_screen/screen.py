@@ -48,7 +48,8 @@ class Screen(
         if value == 11:
             self.show_pretemps()
         elif value == 12:
-            # boot 20 с не слышит хост и шлёт сердцебиение: остановить ожидание, догрузить
+            # boot 20 с не слышит хост и шлёт сердцебиение:
+            # остановить ожидание, догрузить
             if self.booted:
                 self.send("tm0.en=0")
                 self.send("va0.val=0")
@@ -70,7 +71,8 @@ class Screen(
         self.send("page boot")
         for percent in range(101):
             if percent == 50 and not self.interface:
-                # сразу после сброса MCU ответ на первый page boot теряется; экран и так на boot
+                # сразу после сброса MCU ответ на первый page boot теряется;
+                # экран и так на boot
                 self.send("page boot")
             self.send(f"boot.j0.val={percent}")
             await asyncio.sleep(self.boot_step_delay)

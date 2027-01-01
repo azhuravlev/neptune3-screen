@@ -20,7 +20,23 @@ build-backend = "hatchling.build"
 [tool.ruff]
 target-version = "py311"
 src = ["src", "tests"]
-extend-exclude = ["klipper", "tmp"]
+extend-exclude = ["klipper", "klipper-patch", "firmware", "tmp"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "RET", "PIE",
+    "PTH", "PL", "PT", "ARG", "BLE", "ASYNC", "TRY", "RUF",
+]
+ignore = [
+    "PLR2004", # коды протокола экрана — литералы, константа на каждый не читается
+    "RUF001", "RUF002", "RUF003", # кириллица в строках и комментариях
+    "TRY003", # короткое сообщение прямо в исключении — норма
+    "TRY400", # ожидаемые ошибки (конфиг, сеть) пишем в лог без трейсбека
+    "PLR0913", # опции сервиса передаются keyword-only, их число не ограничиваем
+]
+
+[tool.ruff.lint.pylint]
+max-branches = 15 # обработчики нажатий — плоские if/elif по коду кнопки
 
 [tool.ty.src]
 include = ["src", "tests"]

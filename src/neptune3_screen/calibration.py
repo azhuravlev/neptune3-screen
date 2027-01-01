@@ -1,4 +1,7 @@
-"""Калибровка командами Klipper: карта стола, Z-offset зонда, винты, PID (общий адрес 0x5006)."""
+"""Калибровка командами Klipper: карта стола, Z-offset зонда, винты, PID.
+
+Кнопки страниц — общий адрес 0x5006.
+"""
 
 from .core import (
     ACTIVE_PRINT,
@@ -60,7 +63,7 @@ def homed_script(command: str) -> str:
 def turn_minutes(adjust: str) -> int:
     """`CW 00:15` / `00:15` (обороты:минуты) -> минуты."""
     try:
-        turns, minutes = adjust.split()[-1].split(":")
+        turns, minutes = adjust.rsplit(maxsplit=1)[-1].split(":")
         return int(turns) * 60 + int(minutes)
     except (ValueError, IndexError):
         return 0
@@ -68,9 +71,7 @@ def turn_minutes(adjust: str) -> int:
 
 class Calibration(Dialog):
     wait_text = "Please wait"
-    mesh_drawn: list | None = (
-        None  # нарисованная карта: перерисовка только при изменении
-    )
+    mesh_drawn: list | None = None  # нарисованная карта: перерисовка при изменении
     mesh_loaded = ""  # профиль, загруженный с экрана, пока открыта mesh
     mesh_heating = False  # прогрев перед картой: сервис ждёт температур сам
     zprobe_step = 1
@@ -101,7 +102,7 @@ class Calibration(Dialog):
         }
 
     def busy(self) -> bool:
-        """Печать или пауза: калибровка и SAVE_CONFIG запрещены, экран объясняет почему."""
+        """Печать или пауза: калибровка и SAVE_CONFIG запрещены, экран объясняет."""
         if self.print_state() not in ACTIVE_PRINT:
             return False
         self.ask(
@@ -174,7 +175,7 @@ class Calibration(Dialog):
         return matrix if matrix and matrix[0] else []
 
     def show_profile(self) -> None:
-        """Строка профиля: после загрузки с экрана — зелёное «<имя> loaded», иначе имя."""
+        """Строка профиля: после загрузки с экрана зелёное «<имя> loaded», иначе имя."""
         if self.mesh_loaded:
             self.send(f'mesh.tprof.txt="{self.mesh_loaded} loaded"')
             self.send(f"mesh.tprof.pco={GREEN}")
@@ -188,9 +189,7 @@ class Calibration(Dialog):
         if not self.page_fresh and matrix == self.mesh_drawn:
             return
         self.mesh_drawn = matrix
-        if (
-            self.page_fresh is False
-        ):  # карта сменилась на показанной странице: стереть старую
+        if not self.page_fresh:  # карта сменилась на показанной странице: стереть
             self.send("ref 0")
         self.show_profile()
         if not matrix:
@@ -217,7 +216,8 @@ class Calibration(Dialog):
             self.ask("Profiles", "No saved profiles.", [Button("OK")])
             return
         active = self.get("bed_mesh", "profile_name", "") or "none"
-        # ponytail: три кнопки диалога — три профиля; больше понадобится — своя страница списка
+        # ponytail: три кнопки диалога — три профиля;
+        # больше понадобится — своя страница списка
         self.ask(
             "Profiles",
             f"Active: {active}",

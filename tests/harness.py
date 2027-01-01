@@ -53,7 +53,10 @@ class Harness:
         self.dones.append(done)
 
     def run_boot(self, interface: int | None = 3) -> None:
-        """Загрузка; экран отвечает на page boot рукопожатием interface (None — молчит)."""
+        """Загрузка; экран отвечает на page boot рукопожатием interface.
+
+        interface=None — экран молчит.
+        """
 
         async def run():
             task = asyncio.create_task(self.screen.boot())

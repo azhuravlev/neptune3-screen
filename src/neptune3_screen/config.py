@@ -1,4 +1,6 @@
-"""Конфиг сервиса `neptune3-screen-service.conf` (INI): избранные макросы, Moonraker, позиции, винты.
+"""Конфиг сервиса `neptune3-screen-service.conf` (INI).
+
+Секции: избранные макросы, Moonraker, позиции, винты.
 
 Ошибка в значении пишется в лог с номером строки и заменяется значением по
 умолчанию; позиция с ошибкой пропускается. Сервис работает и без файла.
@@ -6,6 +8,7 @@
 
 import configparser
 import logging
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -64,61 +67,79 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
         log.error("%s: %s; using defaults", path, e)
         return config
 
-    def number(section: str, option: str, default: float) -> float:
-        try:
-            return parser.getfloat(section, option, fallback=default)
-        except ValueError:
-            value = parser.get(section, option)
-            log.error(
-                "%s:%d [%s] %s: not a number %r",
-                path,
-                line_of(text, section, option),
-                section,
-                option,
-                value,
-            )
-            raise
-
+    reader = _Reader(path, text, parser)
     if parser.has_section("screen"):
         macros = parser.get("screen", "favorite_macros", fallback=None)
         if macros is not None:
-            config.favorite_macros = []
-            for item in filter(None, (m.strip() for m in macros.split(","))):
-                name, _, icon = (part.strip() for part in item.partition(":"))
-                config.favorite_macros.append(name)
-                if icon in MACRO_ICONS:
-                    config.macro_icons[name] = MACRO_ICONS[icon]
-                elif icon:
-                    log.warning(
-                        "%s:%d [screen] favorite_macros: unknown icon %r for %s",
-                        path,
-                        line_of(text, "screen", "favorite_macros"),
-                        icon,
-                        name,
-                    )
+            reader.favorite_macros(config, macros)
         config.moonraker = parser.get("screen", "moonraker", fallback=config.moonraker)
     for section in parser.sections():
-        if not section.startswith(POSITION_PREFIX):
-            continue
-        name = section[len(POSITION_PREFIX) :].strip()
-        axes = {}
-        try:
-            for axis in "xyz":
-                if parser.has_option(section, axis):
-                    axes[axis] = number(section, axis, 0.0)
-        except ValueError:
-            continue  # позиция с ошибкой не показывается
-        if axes:
-            config.positions[name] = axes
-        else:
-            log.error("%s:%d [%s]: no x, y or z", path, line_of(text, section), section)
+        if section.startswith(POSITION_PREFIX):
+            reader.position(config, section)
     if parser.has_section("screws"):
         for option, attr in (
             ("ok_minutes", "screws_ok_minutes"),
             ("warn_minutes", "screws_warn_minutes"),
         ):
-            try:
-                setattr(config, attr, number("screws", option, getattr(config, attr)))
-            except ValueError:
-                pass  # остаётся значение по умолчанию
+            with suppress(ValueError):  # остаётся значение по умолчанию
+                setattr(
+                    config, attr, reader.number("screws", option, getattr(config, attr))
+                )
     return config
+
+
+@dataclass
+class _Reader:
+    """Разбор секций с номерами строк в сообщениях об ошибках."""
+
+    path: Path
+    text: str
+    parser: configparser.ConfigParser
+
+    def number(self, section: str, option: str, default: float) -> float:
+        try:
+            return self.parser.getfloat(section, option, fallback=default)
+        except ValueError:
+            log.error(
+                "%s:%d [%s] %s: not a number %r",
+                self.path,
+                line_of(self.text, section, option),
+                section,
+                option,
+                self.parser.get(section, option),
+            )
+            raise
+
+    def favorite_macros(self, config: Config, macros: str) -> None:
+        config.favorite_macros = []
+        for item in filter(None, (m.strip() for m in macros.split(","))):
+            name, _, icon = (part.strip() for part in item.partition(":"))
+            config.favorite_macros.append(name)
+            if icon in MACRO_ICONS:
+                config.macro_icons[name] = MACRO_ICONS[icon]
+            elif icon:
+                log.warning(
+                    "%s:%d [screen] favorite_macros: unknown icon %r for %s",
+                    self.path,
+                    line_of(self.text, "screen", "favorite_macros"),
+                    icon,
+                    name,
+                )
+
+    def position(self, config: Config, section: str) -> None:
+        axes = {}
+        try:
+            for axis in "xyz":
+                if self.parser.has_option(section, axis):
+                    axes[axis] = self.number(section, axis, 0.0)
+        except ValueError:
+            return  # позиция с ошибкой не показывается
+        if axes:
+            config.positions[section.removeprefix(POSITION_PREFIX).strip()] = axes
+        else:
+            log.error(
+                "%s:%d [%s]: no x, y or z",
+                self.path,
+                line_of(self.text, section),
+                section,
+            )

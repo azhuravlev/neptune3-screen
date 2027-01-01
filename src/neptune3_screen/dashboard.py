@@ -1,4 +1,4 @@
-"""Главная n3s-3: строка состояния, плитки температур, последний файл, разделы, макросы."""
+"""Главная n3s-3: строка состояния, температуры, последний файл, разделы, макросы."""
 
 import asyncio
 
@@ -35,7 +35,10 @@ class Dashboard(Library):
         return {MAIN_PAGE: self.show_main}
 
     def favorites(self) -> list[str]:
-        """Макросы из favorite_macros, которые есть в Klipper; без настройки — первые без `_`."""
+        """Макросы из favorite_macros, которые есть в Klipper.
+
+        Без настройки — первые макросы без `_`.
+        """
         wanted = self.config.favorite_macros
         if wanted is None:
             return self.macros[:FAVORITES]
@@ -75,7 +78,10 @@ class Dashboard(Library):
             self.spawn(self.main_thumbnail(last))
 
     async def main_thumbnail(self, name: str) -> None:
-        """ColPic последнего файла в глобальную main.thv; главная рисует его при показе."""
+        """ColPic последнего файла в глобальную main.thv.
+
+        Главная рисует его при показе.
+        """
         text = None
         if name:
             path = self.gcodes_dir / name

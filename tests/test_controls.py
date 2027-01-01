@@ -33,7 +33,8 @@ def test_pause_from_screen():
 def test_pause_without_print():
     h = Harness().boot()
     h.press((0x100A, 1))
-    assert h.sent == [] and h.gcodes == []
+    assert h.sent == []
+    assert h.gcodes == []
 
 
 def test_resume():
@@ -55,7 +56,8 @@ def test_cancel_from_screen():
 def test_cancel_declined():
     h = Harness().boot("printing")
     h.press((0x1008, 0xF0))
-    assert h.sent == ["page printpause"] and h.gcodes == []
+    assert h.sent == ["page printpause"]
+    assert h.gcodes == []
 
 
 # Температуры
@@ -132,7 +134,8 @@ def test_print_selected_file(tmp_path):
     h = selected(tmp_path, ("cube.gcode", "G1\n"))
     h.press((0x2198, 1))
     assert h.gcodes == ["M220 S100", 'SDCARD_PRINT_FILE FILENAME="cube.gcode"']
-    assert "page printpause" in h.sent and h.sent[-1] == "restFlag2=0"
+    assert "page printpause" in h.sent
+    assert h.sent[-1] == "restFlag2=0"
     h.run_spawned()
 
 
@@ -145,7 +148,8 @@ def test_no_filament_blocks_print(tmp_path):
     )
     h.sent.clear()
     h.press((0x2198, 1))
-    assert h.sent == ["page nofilament"] and h.gcodes == []
+    assert h.sent == ["page nofilament"]
+    assert h.gcodes == []
     h.run_spawned()
 
 
@@ -184,7 +188,8 @@ def test_preview_from_orca_png(tmp_path):
     h.sent.clear()
     h.run_spawned()
     data = [c for c in h.sent if c.startswith("printpause.va1.txt+=")]
-    assert data and all(len(c) <= len('printpause.va1.txt+=""') + 512 for c in data)
+    assert data
+    assert all(len(c) <= len('printpause.va1.txt+=""') + 512 for c in data)
     assert h.sent[-1] == "printpause.cp0.write(printpause.va1.txt)"
 
 
@@ -213,7 +218,8 @@ def test_move_z_down():
 def test_home_all_then_move_page():
     h = Harness().boot()
     h.press((0x1046, 4))
-    assert h.sent == ["page autohome"] and h.gcodes == ["G28"]
+    assert h.sent == ["page autohome"]
+    assert h.gcodes == ["G28"]
     h.finish()
     assert h.sent[-1] == "page premove"
 
@@ -340,14 +346,16 @@ def test_unknown_touch_logged(caplog):
     with caplog.at_level(logging.INFO):
         h.press((0x105F, 1))
     assert "addr=0x105F value=0x1" in caplog.text
-    assert h.sent == [] and h.gcodes == []
+    assert h.sent == []
+    assert h.gcodes == []
 
 
 def test_removed_pages_ignored(caplog):
     h = Harness().boot("printing")
     with caplog.at_level(logging.INFO):
         h.press((0x1002, 1), (0x1004, 4), (0x2199, 1), (0x1044, 9))
-    assert h.sent == [] and h.gcodes == []
+    assert h.sent == []
+    assert h.gcodes == []
     assert caplog.text.count("unsupported touch") == 4
 
 

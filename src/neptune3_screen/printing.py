@@ -194,7 +194,7 @@ class Printing(Dialog):
             self.send("page main")
 
     def show_print_start(self) -> None:
-        """Новая печать: сбросить слой, взять метаданные, миниатюру и открыть printpause."""
+        """Новая печать: сброс слоя, метаданные, превью и страница printpause."""
         filename = self.get("print_stats", "filename", "")
         self.layer, self.layer_seen, self.print_meta = 0, None, {}
         self.pause_layer = 0
@@ -269,7 +269,10 @@ class Printing(Dialog):
         self.send("page printfinish")
 
     def show_saver(self) -> None:
-        """Заставка: раз в SAVER_INTERVAL и сразу при показе; миниатюру экран берёт из va1."""
+        """Заставка: раз в SAVER_INTERVAL и сразу при показе.
+
+        Миниатюру экран берёт сам из va1.
+        """
         now = self.clock()
         if not self.page_fresh and now - self.saver_at < SAVER_INTERVAL:
             return
@@ -357,7 +360,10 @@ class Printing(Dialog):
             await asyncio.sleep(self.preview_delay)
 
     def show_picture(self, cp: str, var: str, shown: bool) -> None:
-        """Нарисовать ColPic из var в буфере cp или спрятать буфер; без close() write рисует мусор."""
+        """Нарисовать ColPic из var в буфере cp или спрятать буфер.
+
+        Без close() write рисует мусор.
+        """
         self.send(f"{cp}.close()")
         if shown:
             self.send(f"{cp}.aph=127")
@@ -371,7 +377,7 @@ class Printing(Dialog):
         return text or "".join(read_preview(path)) or None
 
     async def load_preview(self, path: Path) -> bool:
-        """Миниатюра файла в глобальной printpause.va1; та же миниатюра повторно не шлётся."""
+        """Миниатюра файла в глобальной printpause.va1; повторно та же не шлётся."""
         async with self.preview_lock:
             if path != self.preview_path:
                 text = await self.preview_colpic(path)

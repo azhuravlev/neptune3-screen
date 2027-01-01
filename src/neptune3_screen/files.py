@@ -9,7 +9,7 @@ def read_preview(path: Path) -> list[str]:
     """Записи миниатюры из строк `;simage:`/`;;simage:` в начале файла."""
     records = []
     try:
-        with open(path, encoding="ascii", errors="replace") as f:
+        with path.open(encoding="ascii", errors="replace") as f:
             for line in f:
                 last = line.startswith(";;simage:")
                 if not last and not line.startswith(";simage:"):

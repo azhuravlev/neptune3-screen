@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,7 @@ from neptune3_screen.moonraker import Moonraker, MoonrakerError
 class Handler(BaseHTTPRequestHandler):
     requests: ClassVar[list[tuple[str, str]]] = []
 
-    def log_message(self, format: str, *args) -> None:
+    def log_message(self, format: str, *args) -> None:  # noqa: A002 — сигнатура stdlib
         pass
 
     def reply(self, body: bytes, status: int = 200) -> None:
@@ -78,21 +79,9 @@ def test_garbage_is_unavailable(moonraker):
 
 
 def test_nothing_listening():
-    with socket_free_port() as port:
-        client = Moonraker(f"http://127.0.0.1:{port}", timeout=0.3)
+    # порт, на котором точно никто не слушает: занять и отпустить
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        client = Moonraker(f"http://127.0.0.1:{sock.getsockname()[1]}", timeout=0.3)
     with pytest.raises(MoonrakerError):
         asyncio.run(client.server_info())
-
-
-class socket_free_port:
-    """Порт, на котором точно никто не слушает: занять и отпустить."""
-
-    def __enter__(self) -> int:
-        import socket
-
-        self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
-        return self.sock.getsockname()[1]
-
-    def __exit__(self, *exc) -> None:
-        self.sock.close()

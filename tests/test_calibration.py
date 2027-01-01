@@ -33,7 +33,9 @@ def test_mesh_6x6():
     h = on_page(61, bed_mesh=mesh)
     assert len(fills(h)) == 36
     stats = next(c for c in h.sent if c.startswith("mesh.tstats"))
-    assert "min -0.04" in stats and "max 0.24" in stats and "range 0.28" in stats
+    assert "min -0.04" in stats
+    assert "max 0.24" in stats
+    assert "range 0.28" in stats
     assert 'mesh.tprof.txt="default"' in h.sent
 
 
@@ -45,7 +47,8 @@ def test_other_grid_size():
 
 def test_no_mesh():
     h = on_page(61, bed_mesh={"probed_matrix": [[]], "mesh_matrix": [[]]})
-    assert 'mesh.tstats.txt="No mesh"' in h.sent and not fills(h)
+    assert 'mesh.tstats.txt="No mesh"' in h.sent
+    assert not fills(h)
 
 
 def test_load_hot_profile():

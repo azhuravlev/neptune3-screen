@@ -63,13 +63,11 @@ class FakeKlippy:
     def gcode_output(self, response: str) -> None:
         self.notify({"method": "gcode", "params": {"response": response}})
 
-    async def wait_for(self, predicate, timeout: float = 2.0) -> None:
-        async def loop():
+    async def wait_for(self, predicate, timeout: float = 2.0) -> None:  # noqa: ASYNC109
+        async with asyncio.timeout(timeout):
             while not predicate():
                 self.changed.clear()
                 await self.changed.wait()
-
-        await asyncio.wait_for(loop(), timeout)
 
     async def _handle(self, reader, writer) -> None:
         self.connections += 1

@@ -1,4 +1,7 @@
-"""Журнал, диалоги макросов, страница error и E-stop (screen-messages, screen-status, группа 8)."""
+"""Журнал, диалоги макросов, страница error и E-stop.
+
+Спеки screen-messages и screen-status, группа 8.
+"""
 
 from datetime import datetime
 
@@ -35,8 +38,10 @@ def test_macro_asks():
     h.press((PAGE, 12))
     assert 'dialog.ttitle.txt="Filament"' in h.sent
     assert 'dialog.ttext.txt="Is filament loaded?"' in h.sent
-    assert 'dialog.b1.txt="Yes"' in h.sent and f"dialog.b1.bco={BLUE}" in h.sent
-    assert f"dialog.b2.bco={RED}" in h.sent and "vis b3,0" in h.sent
+    assert 'dialog.b1.txt="Yes"' in h.sent
+    assert f"dialog.b1.bco={BLUE}" in h.sent
+    assert f"dialog.b2.bco={RED}" in h.sent
+    assert "vis b3,0" in h.sent
     h.press((DIALOG, 1))
     assert h.gcodes == ["RESUME"]
 
@@ -117,7 +122,8 @@ def test_thermistor():
     h.press((PAGE, 69))
     assert 'error.tmsg.txt="ADC out of range"' in h.sent
     assert 'error.thint.txt="check thermistor wiring"' in h.sent
-    assert "vis b1,1" in h.sent and "vis b4,0" in h.sent
+    assert "vis b1,1" in h.sent
+    assert "vis b4,0" in h.sent
     h.press((SHARED, 2))
     assert webhooks == ["gcode/firmware_restart"]
 
@@ -134,7 +140,8 @@ def test_no_reboot_without_moonraker():
     h = booted()
     h.screen.show_shutdown("Lost communication with MCU 'mcu'")
     h.press((PAGE, 69))
-    assert "vis b1,1" in h.sent and "vis b2,1" in h.sent
+    assert "vis b1,1" in h.sent
+    assert "vis b2,1" in h.sent
     assert "vis b3,0" in h.sent
 
 
@@ -157,7 +164,8 @@ def test_endstop_not_triggered():
     h.press((PAGE, 69))
     assert 'error.tmsg.txt="No trigger on x after full movement"' in h.sent
     assert 'error.thint.txt="check X endstop"' in h.sent
-    assert "vis b1,0" in h.sent and "vis b4,1" in h.sent
+    assert "vis b1,0" in h.sent
+    assert "vis b4,1" in h.sent
     h.press((SHARED, 4))
     assert h.sent[-1] == "page main"
 

@@ -1,4 +1,5 @@
 from harness import Harness
+from neptune3_screen.screen import service_version
 
 PRINTING = {
     "print_stats": {
@@ -52,7 +53,8 @@ def test_pretemp_poll():
 def test_hardware_test_offer_ignored_silently(caplog):
     h = booted()
     h.press((0x2202, 0x0F))
-    assert h.sent == [] and h.gcodes == []
+    assert h.sent == []
+    assert h.gcodes == []
     assert "unsupported" not in caplog.text
 
 
@@ -63,7 +65,8 @@ def test_own_firmware_answered():
     h = Harness()
     h.run_boot(3)
     assert h.sent.count("page boot") == 1
-    assert "page main" in h.sent and h.screen.booted
+    assert "page main" in h.sent
+    assert h.screen.booted
 
 
 def test_old_firmware_blocks(caplog):
@@ -75,7 +78,8 @@ def test_old_firmware_blocks(caplog):
     h.press((0x100A, 1))
     assert h.gcodes == []
     h.press((0x4202, 3))  # экран перепрошили: загрузка доходит до главной
-    assert "page main" in h.sent and h.screen.booted
+    assert "page main" in h.sent
+    assert h.screen.booted
 
 
 def test_screen_did_not_answer_page_boot(caplog):
@@ -89,10 +93,9 @@ def test_screen_did_not_answer_page_boot(caplog):
 def test_shown_page_reported_by_screen():
     h = booted()
     h.press((0x4203, 13))  # страница без полей от сервиса
-    assert h.screen.page == 13 and h.sent == []
+    assert h.screen.page == 13
+    assert h.sent == []
 
 
 def test_service_version_from_pyproject():
-    from neptune3_screen.screen import service_version
-
     assert service_version() != "dev"

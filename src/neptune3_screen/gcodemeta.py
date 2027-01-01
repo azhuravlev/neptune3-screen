@@ -47,7 +47,7 @@ def parse_value(field: str, text: str) -> float | None:
         return parse_duration(text)
     try:
         # у нескольких экструдеров Prusa пишет «12.30, 0.00»
-        value = float(text.split(",")[0])
+        value = float(text.split(",", maxsplit=1)[0])
     except ValueError:
         return None
     return int(value) if field == "layer_count" else value
@@ -56,7 +56,7 @@ def parse_value(field: str, text: str) -> float | None:
 def read_metadata(path: Path) -> dict:
     """Поля из начала и конца файла; чего нет или не читается — отсутствует."""
     try:
-        with open(path, "rb") as f:
+        with path.open("rb") as f:
             head = f.read(CHUNK)
             f.seek(0, 2)
             size = f.tell()

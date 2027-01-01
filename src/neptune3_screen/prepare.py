@@ -133,7 +133,8 @@ class Prepare(Dialog):
         if self.temperature(NOZZLE) < self.min_extrude_temp:
             self.ask(
                 "Nozzle is cold",
-                f"Extrusion needs at least {self.min_extrude_temp:g}°. Heat to {temp}°?",
+                f"Extrusion needs at least {self.min_extrude_temp:g}°. "
+                f"Heat to {temp}°?",
                 [
                     Button(
                         f"Heat to {temp}°", AMBER, lambda: self.set_target(NOZZLE, temp)
@@ -224,9 +225,8 @@ class Prepare(Dialog):
             (BED, "bedtemp", bed),
         ):
             if shown:
-                self.send(
-                    f'pretemp.{field}.txt="{self.temperature(obj)} / {self.target(obj)}"'
-                )
+                text = f"{self.temperature(obj)} / {self.target(obj)}"
+                self.send(f'pretemp.{field}.txt="{text}"')
 
     def on_temp_screen(self, value: int) -> bool:
         if value in UNIT_STEPS:

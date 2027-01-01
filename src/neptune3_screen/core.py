@@ -1,4 +1,4 @@
-"""Ядро экрана: состояние, отправка команд, статус Klipper, G-код и диспетчер нажатий.
+"""Ядро экрана: состояние, команды, статус Klipper, G-код и диспетчер нажатий.
 
 Разделы (printing, prepare, messages, settings) — миксины над `Core`: каждый
 объявляет свои адреса в `register()`, `Screen` собирает их вместе.
@@ -6,7 +6,6 @@
 
 import asyncio
 import logging
-import os
 import time
 import tomllib
 from collections import deque
@@ -65,7 +64,7 @@ def truncate(text: str, limit: int) -> str:
 
 
 def display_name(filename: str) -> str:
-    name = os.path.splitext(os.path.basename(filename))[0].replace('"', "'")
+    name = Path(filename).stem.replace('"', "'")
     return truncate(name, NAME_MAX)
 
 
@@ -86,7 +85,7 @@ def service_version() -> str:
         return version("neptune3-screen")
     except PackageNotFoundError:  # запуск из checkout через PYTHONPATH, как на принтере
         try:
-            with open(Path(__file__).parents[2] / "pyproject.toml", "rb") as f:
+            with (Path(__file__).parents[2] / "pyproject.toml").open("rb") as f:
                 return tomllib.load(f)["project"]["version"]
         except (OSError, KeyError, tomllib.TOMLDecodeError):
             return "dev"
@@ -102,11 +101,32 @@ def clamp(value: float, lo: float, hi: float) -> float:
 
 
 class Core:
+    klipper_version = ""
+    min_extrude_temp = 170.0
+    has_screws_tilt = False
+    booted = False
+    interface = 0  # из рукопожатия 0x4202
+    blocked = False  # загрузка кончилась без нужной прошивки, ждём рукопожатия
+    page: int | None = None  # номер показанной страницы n3s-3
+    page_fresh = False
+    selected: str | None = None
+    unit = 10  # шаг температуры
+    preset_select = 0
+    axis_step = 1.0
+    layer = 0  # принятый номер слоя текущей печати
+    layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
+    pause_layer = 0  # пауза на этом слое; 0 — не задана
+    tune_select = "nozzle"  # величина на странице tune
+    alert = ""  # RESPOND TYPE=error: красным в строке состояния до открытия журнала
+    preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
+    preview_ok = False
+
     def __init__(
         self,
         send: Callable[[str], None],
         gcode: Callable[[str, GcodeDone], None],
         spawn: Callable[[Coroutine], None] | None = None,
+        *,
         boot_step_delay: float = 0.03,
         refresh_interval: float = 2.0,
         preview_delay: float = 0.2,
@@ -121,11 +141,13 @@ class Core:
     ) -> None:
         self.config = config or Config()
         self.moonraker = moonraker
-        # методы API-сокета Klipper: gcode/restart, gcode/firmware_restart, emergency_stop
-        if webhook is None:
-            webhook = lambda method: log.warning("no webhook %s", method)
-        self.webhook = webhook
-        self.klipper_version = ""
+        # методы API-сокета Klipper:
+        # gcode/restart, gcode/firmware_restart, emergency_stop
+        self.webhook = (
+            webhook
+            if webhook is not None
+            else lambda method: log.warning("no webhook %s", method)
+        )
         self.clock: Callable[[], float] = time.monotonic  # подменяют тесты
         self.now: Callable[[], datetime] = datetime.now
         self._send = send
@@ -145,45 +167,23 @@ class Core:
         self.sensor = f"filament_switch_sensor {filament_sensor}"
         self.sensor_name = filament_sensor
         self.max_temp = {NOZZLE: float("inf"), BED: float("inf")}
-        self.min_extrude_temp = 170.0
-        self.bed_screws: list[
-            str
-        ] = []  # имена винтов [bed_screws] для ручной регулировки
-        self.has_screws_tilt = False
+        # имена винтов [bed_screws] для ручной регулировки
+        self.bed_screws: list[str] = []
         self.status: dict[str, dict] = {}
-        self.booted = False
-        self.interface = 0  # из рукопожатия 0x4202
-        self.blocked = False  # загрузка кончилась без нужной прошивки, ждём рукопожатия
-        self.page: int | None = None  # номер показанной страницы n3s-3
-        self.page_fresh = False
         self.macros: list[str] = []  # без служебных `_…`
         self.all_macros: set[str] = set()
-        self.selected: str | None = None
-        self.unit = 10  # шаг температуры
-        self.preset_select = 0
-        self.axis_step = 1.0
         self.print_meta: dict = {}  # метаданные печатаемого файла (gcodemeta)
         self.history: list[dict] = []  # последние печати, новые первыми
-        # кэш метаданных файлов: имя -> (mtime, метаданные); read_metadata подменяют тесты
+        # кэш метаданных файлов: имя -> (mtime, метаданные);
+        # read_metadata подменяют тесты
         self.file_meta: dict[str, tuple[int | None, dict]] = {}
         self.read_metadata: Callable[[Path], dict] = read_metadata
-        self.layer = 0  # принятый номер слоя текущей печати
-        self.layer_seen: tuple[int, float] | None = None  # больший слой и когда впервые
-        self.pause_layer = 0  # пауза на этом слое; 0 — не задана
-        self.tune_select = "nozzle"  # величина на странице tune
         self.pid_targets: dict[str, int] = {}  # температура PID по нагревателю
-        self.alert = (
-            ""  # RESPOND TYPE=error: красным в строке состояния до открытия журнала
-        )
-        self.journal: deque[tuple[str, str]] = deque(
-            maxlen=JOURNAL_SIZE
-        )  # (HH:MM, текст)
-        self.warnings: set[str] = (
-            set()
-        )  # предупреждения Klipper и Moonraker, пока они есть
+        # записи журнала (HH:MM, текст), новые первыми
+        self.journal: deque[tuple[str, str]] = deque(maxlen=JOURNAL_SIZE)
+        # предупреждения Klipper и Moonraker, пока они есть
+        self.warnings: set[str] = set()
         self.moonraker_warnings: set[str] = set()
-        self.preview_path: Path | None = None  # чья миниатюра лежит в printpause.va1
-        self.preview_ok = False
         self.preview_lock = asyncio.Lock()
 
     def send(self, command: str) -> None:

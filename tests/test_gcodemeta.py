@@ -1,4 +1,7 @@
-"""Метаданные из комментариев слайсера (требование «Метаданные G-кода без Moonraker»)."""
+"""Метаданные из комментариев слайсера.
+
+Требование «Метаданные G-кода без Moonraker».
+"""
 
 from neptune3_screen.gcodemeta import CHUNK, parse_duration, read_metadata
 

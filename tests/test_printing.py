@@ -35,7 +35,7 @@ def fake_metadata(h: Harness, meta: dict) -> list[str]:
 
 
 def printing(meta: dict | None = META, **status) -> Harness:
-    """Печать cube.gcode началась после загрузки; метаданные взяты, страница печати видна."""
+    """Печать cube.gcode началась после загрузки; метаданные взяты, страница видна."""
     h = Harness().boot()
     fake_metadata(h, meta or {})
     h.screen.now = lambda: datetime(2026, 12, 31, 14, 0)

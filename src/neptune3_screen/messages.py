@@ -27,10 +27,8 @@ HINTS = (
     ("Shutdown due to webhooks request", "E-stop: press Firmware restart"),
     ("Shutdown due to M112 command", "E-stop: press Firmware restart"),
 )
-GCODE_ERRORS = (
-    "No trigger on",
-    "Probe triggered prior to movement",
-)  # Klipper остаётся ready
+# Ошибки G-кода, после которых Klipper остаётся ready
+GCODE_ERRORS = ("No trigger on", "Probe triggered prior to movement")
 
 
 def hint_for(message: str) -> str:
@@ -38,7 +36,7 @@ def hint_for(message: str) -> str:
         if needle in message:
             return hint
     if "No trigger on " in message:  # No trigger on x after full movement
-        axis = message.split("No trigger on ", 1)[1].split()[0]
+        axis = message.split("No trigger on ", 1)[1].split(maxsplit=1)[0]
         return f"check {axis.upper()} endstop"
     return ""
 
@@ -128,7 +126,7 @@ class Messages(Dialog):
             self.check_warnings()
 
     def check_warnings(self) -> None:
-        """Предупреждения конфига Klipper: отдельные записи журнала, значок пока они есть."""
+        """Предупреждения конфига Klipper: записи журнала, значок пока они есть."""
         found = [
             w.get("message", "") for w in self.get("configfile", "warnings", []) or []
         ]
@@ -280,7 +278,7 @@ class Messages(Dialog):
     # Вывод G-кода: RESPOND, ошибки и action:prompt
 
     def on_gcode_output(self, response: str) -> None:
-        """Ответ Klipper из gcode/subscribe_output; ошибки тоже приходят сюда (`!! …`)."""
+        """Ответ Klipper из gcode/subscribe_output, включая ошибки (`!! …`)."""
         if not self.booted or ("B:" in response and "T0:" in response):
             return
         for line in response.splitlines():
@@ -302,7 +300,7 @@ class Messages(Dialog):
         elif command == "text":
             self.prompt["text"].append(arg)
         elif command in ("button", "footer_button"):
-            label, gcode, style = (arg.split("|") + ["", ""])[:3]
+            label, gcode, style = ([*arg.split("|"), "", ""])[:3]
             self.prompt["buttons"].append((label, gcode or label, style))
         elif command == "show":
             self.show_prompt(self.prompt)

@@ -219,7 +219,10 @@ class Library(Printing):
         super().on_print_state(old, new)
 
     def add_job(self, status: str) -> None:
-        """Задание в историю сервиса (новые первыми, HISTORY_LIMIT) и в файл состояния."""
+        """Задание в историю сервиса и в файл состояния.
+
+        Новые первыми, не больше HISTORY_LIMIT.
+        """
         job = {
             "filename": self.get("print_stats", "filename", ""),
             "status": status,

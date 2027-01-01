@@ -104,7 +104,7 @@ def test_png_rgb_and_mixed_filters():
 
 
 def test_unsupported_png():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a PNG"):
         decode_png(b"GIF89a")
 
 
@@ -116,7 +116,8 @@ def test_alpha_over_background():
 def test_colpic_round_trip():
     pixels = [rgb565(*p[:3]) for p in PIXELS] + [rgb565(10, 10, 10)] * 300
     text = colpic(pixels, 1, len(pixels))
-    assert text.isascii() and "\\" not in text
+    assert text.isascii()
+    assert "\\" not in text
     assert decode_colpic(text) == (1, len(pixels), pixels)
 
 

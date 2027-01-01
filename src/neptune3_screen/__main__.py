@@ -2,7 +2,6 @@ import argparse
 import asyncio
 import base64
 import logging
-import os
 from pathlib import Path
 
 from .config import DEFAULT_CONFIG, load_config
@@ -78,7 +77,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--config",
         default=str(DEFAULT_CONFIG),
-        help="конфиг сервиса: избранные макросы, Moonraker, позиции (по умолчанию %(default)s)",
+        help="конфиг сервиса: избранные макросы, Moonraker, позиции "
+        "(по умолчанию %(default)s)",
     )
     parser.add_argument(
         "--light",
@@ -90,7 +90,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="filament_sensor",
         help="имя секции [filament_switch_sensor <имя>] (по умолчанию %(default)s)",
     )
-    for name, (nozzle, bed) in zip(PRESET_NAMES, DEFAULT_PRESETS):
+    for name, (nozzle, bed) in zip(PRESET_NAMES, DEFAULT_PRESETS, strict=True):
         parser.add_argument(
             f"--{name.lower()}",
             type=parse_preset,
@@ -105,15 +105,22 @@ def parse_preset(text: str) -> tuple[int, int]:
     try:
         nozzle, bed = (int(t) for t in text.split("/"))
     except ValueError:
-        raise argparse.ArgumentTypeError(f"ожидается СОПЛО/СТОЛ, получено {text!r}")
+        raise argparse.ArgumentTypeError(
+            f"ожидается СОПЛО/СТОЛ, получено {text!r}"
+        ) from None
     return nozzle, bed
 
 
 async def wait_ready(client: KlippyClient, retry_delay: float) -> dict:
-    """info Klipper в ready или shutdown: в shutdown экран показывает error с перезапусками."""
-    while (info := await client.request("info"))["state"] not in ("ready", "shutdown"):
+    """info Klipper в ready или shutdown.
+
+    В shutdown экран показывает error с кнопками перезапуска.
+    """
+    while True:
+        info = await client.request("info")
+        if info["state"] in ("ready", "shutdown"):
+            return info
         await asyncio.sleep(retry_delay)
-    return info
 
 
 async def read_settings(client: KlippyClient) -> dict[str, dict]:
@@ -121,6 +128,28 @@ async def read_settings(client: KlippyClient) -> dict[str, dict]:
         "objects/query", {"objects": {"configfile": ["settings"]}}
     )
     return result["status"]["configfile"]["settings"]
+
+
+def dispatch(screen: Screen, parser: FrameParser, msg: dict) -> None:
+    """Уведомление Klipper: статус, кадры экрана или вывод G-кода."""
+    params = msg.get("params", {})
+    method = msg.get("method")
+    if method == "status":
+        was_ready = screen.get("webhooks", "state", "ready") == "ready"
+        screen.update_status(params["status"])
+        webhooks = screen.status["webhooks"]
+        if was_ready and webhooks.get("state") != "ready":
+            # сеанс продолжается: на error нажимают Restart/Firmware restart,
+            # Klipper при перезапуске сам закроет соединение
+            screen.show_shutdown(webhooks.get("state_message", ""))
+    elif method == "screen":
+        for event in parser.feed(base64.b64decode(params["data"])):
+            if isinstance(event, Console):
+                screen.on_console(event)
+            else:
+                screen.on_touch(event)
+    elif method == "gcode":
+        screen.on_gcode_output(params["response"])
 
 
 async def session(
@@ -194,23 +223,7 @@ async def session(
     spawn(screen.run())
     try:
         while (msg := await client.notifications.get()) is not None:
-            params = msg.get("params", {})
-            if msg.get("method") == "status":
-                was_ready = screen.get("webhooks", "state", "ready") == "ready"
-                screen.update_status(params["status"])
-                webhooks = screen.status["webhooks"]
-                if was_ready and webhooks.get("state") != "ready":
-                    # сеанс продолжается: на error нажимают Restart/Firmware restart,
-                    # Klipper при перезапуске сам закроет соединение
-                    screen.show_shutdown(webhooks.get("state_message", ""))
-            elif msg.get("method") == "screen":
-                for event in parser.feed(base64.b64decode(params["data"])):
-                    if isinstance(event, Console):
-                        screen.on_console(event)
-                    else:
-                        screen.on_touch(event)
-            elif msg.get("method") == "gcode":
-                screen.on_gcode_output(params["response"])
+            dispatch(screen, parser, msg)
     finally:
         for task in list(tasks):
             task.cancel()
@@ -248,7 +261,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     asyncio.run(
         run(
-            os.path.expanduser(args.socket),
+            str(Path(args.socket).expanduser()),
             args.bridge,
             presets=tuple(getattr(args, name.lower()) for name in PRESET_NAMES),
             gcodes_dir=Path(args.gcodes).expanduser(),
