@@ -170,6 +170,20 @@ def test_endstop_not_triggered():
     assert h.sent[-1] == "page main"
 
 
+def test_error_before_page_reported():
+    h = booted()
+    h.press((0x1046, 4))  # autohome ещё не сообщила о показе
+    h.finish("Must home axis first")
+    assert h.sent == ["page autohome", "page error"]
+
+
+def test_error_outside_waiting():
+    h = booted()
+    h.screen.gcode("FOO")
+    h.finish('Unknown command:"FOO"')
+    assert h.sent == []
+
+
 def test_long_journal_entry():
     h = booted()
     h.screen.on_gcode_output("!! " + "Something went wrong again " * 8)

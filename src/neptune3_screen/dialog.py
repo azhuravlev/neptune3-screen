@@ -1,21 +1,20 @@
-"""Страница dialog: заголовок, текст и до трёх кнопок.
+"""Общие страницы: dialog (подтверждения и диалоги макросов), wait и autohome.
 
-Через неё идут подтверждения и диалоги макросов.
-
-Поля dialog локальные: сервис шлёт их, когда страница сообщит о показе
-(0x4203 = 12). После кнопки или закрытия экран возвращается туда, откуда
+Поля страниц локальные: сервис шлёт их, когда страница сообщит о показе
+(0x4203). После кнопки диалога или закрытия экран возвращается туда, откуда
 диалог открыли.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .core import TEXT, TILE, Core, Handler
+from .core import ACTIVE_PRINT, TEXT, TILE, Core, Handler
 
-DIALOG_PAGE = 12
+DIALOG_PAGE, AUTOHOME_PAGE, WAIT_PAGE = 12, 13, 27
 KEY_DIALOG = 0x5004
 BUTTONS = 3
 ONE_LINE = str.maketrans({'"': "'", "\n": " "})  # текст поля без переносов
+NOT_WHILE_PRINTING = "Not available while printing"
 
 
 @dataclass
@@ -29,10 +28,13 @@ class Dialog(Core):
     dialog_title = ""
     dialog_text = ""
     dialog_buttons: list[Button] = []  # noqa: RUF012 — заменяется целиком в ask()
-    dialog_back: int | None = None  # страница, откуда открыли
+    dialog_back: int | str | None = None  # страница (номер или имя), откуда открыли
 
     def register(self) -> dict[int, Handler]:
         return {KEY_DIALOG: self.on_dialog}
+
+    def page_keys(self) -> dict[int, Handler]:
+        return {AUTOHOME_PAGE: self.on_estop_key}  # кнопки wait — Calibration
 
     def pages(self) -> dict:
         return {DIALOG_PAGE: self.show_dialog}
@@ -75,3 +77,38 @@ class Dialog(Core):
         else:
             return False
         return True
+
+    def busy(self) -> bool:
+        """Печать или пауза: homing, калибровка и перезапуск запрещены, экран
+        объясняет."""
+        if self.print_state() not in ACTIVE_PRINT:
+            return False
+        self.ask(
+            NOT_WHILE_PRINTING, "Finish or cancel the print first.", [Button("OK")]
+        )
+        return True
+
+    # Ожидание
+
+    def on_estop_key(self, value: int) -> bool:
+        if value != 2:
+            return False
+        self.emergency_stop()
+        return True
+
+    def home_all(self, back: str) -> None:
+        """G28 под страницей autohome, затем страница back."""
+        if self.busy():
+            return
+        self.send("page autohome")
+        self.waited_gcode("G28", back)
+
+    def waited_gcode(self, script: str, back: str) -> None:
+        """Скрипт под уже открытой страницей ожидания, после него — страница back."""
+        self.gcode(script, lambda: self.leave_wait(back), waited=True)
+
+    def leave_wait(self, page: str) -> None:
+        """Ожидание кончилось. Если открыт вопрос E-stop, запоздавший Cancel тоже
+        ведёт на page, а не обратно на ожидание, которое уже некому закрыть."""
+        self.dialog_back = page
+        self.send(f"page {page}")

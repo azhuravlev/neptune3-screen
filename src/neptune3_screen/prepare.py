@@ -94,7 +94,7 @@ class Prepare(Dialog):
             if value == 1:
                 self.send("premove.unit_move.val=2")
         elif value == 5:
-            self.gcode("G28")
+            self.home_all("prepare")
         elif value == 6:
             if self.print_state() not in ACTIVE_PRINT:
                 self.gcode("M84")
@@ -343,8 +343,7 @@ class Prepare(Dialog):
         if value in AXIS_STEPS:
             self.axis_step = AXIS_STEPS[value]
         elif value == 4:
-            self.send("page autohome")
-            self.gcode("G28", lambda: self.send("page premove"))
+            self.home_all("premove")
         elif value in (5, 6, 7):
             self.gcode(f"G28 {'XYZ'[value - 5]}")
         else:

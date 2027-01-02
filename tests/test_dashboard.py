@@ -113,6 +113,34 @@ def test_home():
     h = main_shown(Harness().boot())
     h.press((0x5001, 9))
     assert h.gcodes == ["G28"]
+    assert h.sent[-1] == "page autohome"
+    h.finish()
+    assert h.sent[-1] == "page main"
+
+
+def test_stop_while_homing():
+    h = main_shown(Harness().boot())
+    stopped: list[str] = []
+    h.screen.webhook = stopped.append
+    h.press((0x5001, 9), (0x4203, 13), (0x5006, 2), (0x4203, 12), (0x5004, 2))
+    assert h.sent[-1] == "page 13"  # передумал: снова homing
+    h.press((0x4203, 13), (0x5006, 2), (0x4203, 12), (0x5004, 1))
+    assert stopped == ["emergency_stop"]
+
+
+def test_homing_ends_while_confirming_stop():
+    h = main_shown(Harness().boot())
+    h.press((0x5001, 9), (0x4203, 13), (0x5006, 2), (0x4203, 12))
+    h.finish()  # G28 закончился, пока открыт вопрос; Cancel уже в пути
+    h.press((0x5004, 2))
+    assert h.sent[-1] == "page main"
+
+
+def test_home_while_printing():
+    h = main_shown(Harness().boot("printing"))
+    h.press((0x5001, 9), (0x4203, 12))
+    assert h.gcodes == []
+    assert 'dialog.ttitle.txt="Not available while printing"' in h.sent
 
 
 def test_sections():

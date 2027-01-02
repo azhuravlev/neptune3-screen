@@ -101,7 +101,7 @@ class Dashboard(Library):
         elif value == 8:
             self.open_last_file()
         elif value == 9:
-            self.gcode("G28")
+            self.home_all("main")
         elif value == 10:
             if not active:  # моторы во время печати не отключаем
                 self.gcode("M84")

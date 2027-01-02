@@ -26,6 +26,9 @@ def test_prepare_tiles():
     assert h.sent == ["page filament", "page premove", "premove.unit_move.val=2"]
     h.press((SHARED, 5))
     assert h.gcodes == ["G28"]
+    assert h.sent[-1] == "page autohome"
+    h.finish()
+    assert h.sent[-1] == "page prepare"
 
 
 def test_load_petg():

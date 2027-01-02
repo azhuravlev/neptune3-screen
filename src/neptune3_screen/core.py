@@ -276,16 +276,24 @@ class Core:
     # Действия Klipper. Статус обновляется сразу, не дожидаясь подписки,
     # чтобы следующие нажатия считались от нового значения.
 
-    def gcode(self, script: str, then: Callable[[], None] | None = None) -> None:
+    def gcode(
+        self,
+        script: str,
+        then: Callable[[], object] | None = None,
+        *,
+        waited: bool = False,
+    ) -> None:
+        """waited: конца скрипта ждёт страница wait или autohome, ошибка её сменит."""
+
         def done(error: str | None) -> None:
             if error is not None:
-                self.on_gcode_error(error)
+                self.on_gcode_error(error, waited)
             elif then:
                 then()
 
         self._gcode(script, done)
 
-    def on_gcode_error(self, error: str) -> None:
+    def on_gcode_error(self, error: str, waited: bool) -> None:
         """G-код вернул ошибку; разделы переопределяют (журнал, страница error)."""
 
     def on_webhook_error(self, method: str, error: str) -> None:

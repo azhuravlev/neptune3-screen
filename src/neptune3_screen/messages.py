@@ -158,7 +158,7 @@ class Messages(Dialog):
 
     def open_error(self, message: str, restart: bool) -> None:
         self.error_text, self.error_restart = message, restart
-        self.send("page error")
+        self.leave_wait("error")
 
     def show_error(self) -> None:
         title = "Klipper shutdown" if self.error_restart else "Error"
@@ -174,9 +174,11 @@ class Messages(Dialog):
     def on_webhook_error(self, method: str, error: str) -> None:
         self.journal_add(f"{method} failed: {error}")
 
-    def on_gcode_error(self, error: str) -> None:
-        super().on_gcode_error(error)
-        if any(needle in error for needle in GCODE_ERRORS):
+    def on_gcode_error(self, error: str, waited: bool) -> None:
+        super().on_gcode_error(error, waited)
+        if self.get("webhooks", "state", "ready") != "ready":
+            return  # shutdown: страница error с перезапусками уже открыта
+        if waited or any(needle in error for needle in GCODE_ERRORS):
             self.open_error(error, restart=False)
 
     def reboot_host(self) -> None:

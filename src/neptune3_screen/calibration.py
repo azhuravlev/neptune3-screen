@@ -21,10 +21,9 @@ from .core import (
     clamp,
     rgb565,
 )
-from .dialog import Button, Dialog
+from .dialog import WAIT_PAGE, Button, Dialog
 
 MESH_PAGE, ZPROBE_PAGE, SCREWS_PAGE, PID_PAGE, CALIB_PAGE = 61, 62, 63, 64, 65
-WAIT_PAGE = 27
 CALIB_PAGES = {1: "mesh", 2: "zprobe", 3: "screws", 4: "pid"}
 GRID_X, GRID_Y, GRID_SIZE = 16, 60, 240  # пустой квадрат на странице mesh
 # кнопка -> (компонент, шаг, мм)
@@ -33,7 +32,6 @@ PID_STEP = 5
 PID_DEFAULTS = {NOZZLE: 210, BED: 60}
 HEAT_TOLERANCE = 2  # °C: прогрев перед картой считается законченным
 PROBING_TEXT = "Probing mesh...\\rOnly E-stop can stop it"
-NOT_WHILE_PRINTING = "Not available while printing"
 SAVE_CONFIG_NOTE = "SAVE_CONFIG restarts Klipper."
 INCLUDE_HINT = "Add [include neptune3-screen.cfg]\\rto printer.cfg for Measure"
 # угол схемы стола: ts1 far left, ts2 far right, ts3 close left, ts4 close right
@@ -97,15 +95,6 @@ class Calibration(Dialog):
             SCREWS_PAGE: self.show_screws,
             PID_PAGE: self.show_pid,
         }
-
-    def busy(self) -> bool:
-        """Печать или пауза: калибровка и SAVE_CONFIG запрещены, экран объясняет."""
-        if self.print_state() not in ACTIVE_PRINT:
-            return False
-        self.ask(
-            NOT_WHILE_PRINTING, "Finish or cancel the print first.", [Button("OK")]
-        )
-        return True
 
     def wait(self, text: str) -> None:
         """Страница ожидания; текст уходит, когда она сообщит о показе."""
@@ -491,9 +480,9 @@ class Calibration(Dialog):
         self.put("pid.thint", hint)
         self.send(f"vis bsave,{int(self.pid_done and not self.pid_running)}")
 
-    def on_gcode_error(self, error: str) -> None:
+    def on_gcode_error(self, error: str, waited: bool) -> None:
         self.pid_running = False  # PID_CALIBRATE прервался ошибкой
-        super().on_gcode_error(error)
+        super().on_gcode_error(error, waited)
 
     def pid_finished(self) -> None:
         self.pid_running, self.pid_done = False, True
