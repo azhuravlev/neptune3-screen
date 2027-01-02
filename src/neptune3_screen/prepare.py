@@ -129,7 +129,7 @@ class Prepare(Dialog):
             hint = "No LOAD_FILAMENT macro"
         else:
             hint = f"Preset nozzle {self.filament_temp()}°"
-        self.send(f'filament.thint.txt="{hint}"')
+        self.put("filament.thint", hint)
 
     def extrude(self, length: float) -> None:
         if self.print_state() == "printing":
@@ -189,7 +189,7 @@ class Prepare(Dialog):
                     if not names and i == 0
                     else ""
                 )
-            self.send(f'positions.b{i + 1}.txt="{text}"')
+            self.put(f"positions.b{i + 1}", text)
             self.send(f"positions.b{i + 1}.pco={TEXT if names else CAPTION}")
 
     def on_positions(self, value: int) -> bool:

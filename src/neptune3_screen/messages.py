@@ -13,7 +13,6 @@ from .core import (
     Handler,
     last_top,
     page_label,
-    quoted,
     scroll,
 )
 from .dialog import DIALOG_PAGE, Button, Dialog
@@ -25,7 +24,6 @@ log = logging.getLogger(__name__)
 JOURNAL_PAGE, ERROR_PAGE, MACRO_PAGE = 67, 69, 84
 MACRO_ROWS = 6
 JOURNAL_ROWS = 6
-MESSAGE_MAX = 300  # символов текста ошибки на странице error
 PROMPT = "// action:prompt_"
 BUTTON_COLORS = {"primary": BLUE, "error": RED, "warning": AMBER}
 
@@ -51,11 +49,6 @@ def hint_for(message: str) -> str:
         axis = message.split("No trigger on ", 1)[1].split(maxsplit=1)[0]
         return f"check {axis.upper()} endstop"
     return ""
-
-
-def clean(text: str) -> str:
-    """Многострочный текст: переводы строк — перенос TJC `\\r`."""
-    return quoted(text).replace("\r", "").replace("\n", "\\r")
 
 
 class Messages(Dialog):
@@ -106,7 +99,7 @@ class Messages(Dialog):
                 line = f"{time} {text}"
             else:
                 line = "No messages" if not entries and i == 0 else ""
-            self.send(f'journal.e{i + 1}.txt="{clean(line)[:MESSAGE_MAX]}"')
+            self.put(f"journal.e{i + 1}", line)
         label = page_label(self.journal_top, len(entries), JOURNAL_ROWS)
         self.send(f'journal.tpage.txt="{label}"')
 
@@ -170,8 +163,8 @@ class Messages(Dialog):
     def show_error(self) -> None:
         title = "Klipper shutdown" if self.error_restart else "Error"
         self.send(f'error.ttitle.txt="{title}"')
-        self.send(f'error.tmsg.txt="{clean(self.error_text)[:MESSAGE_MAX]}"')
-        self.send(f'error.thint.txt="{hint_for(self.error_text)}"')
+        self.put("error.tmsg", self.error_text)
+        self.put("error.thint", hint_for(self.error_text))
         for name in ("b1", "b2"):
             self.send(f"vis {name},{int(self.error_restart)}")
         # Reboot host умеет только Moonraker

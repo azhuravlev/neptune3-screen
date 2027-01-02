@@ -20,6 +20,7 @@ from .gcodemeta import read_metadata
 from .moonraker import Moonraker
 from .protocol import Touch
 from .thumbs import rgb565
+from .wrap import FIELDS, fit
 
 log = logging.getLogger(__name__)
 
@@ -210,6 +211,10 @@ class Core:
         if command.startswith("page "):
             log.info("screen %s", command)
         self._send(command)
+
+    def put(self, field: str, text: str) -> None:
+        """Текст в поле с переносом строк (wrap.FIELDS): по словам и по размеру."""
+        self.send(f'{field}.txt="{fit(quoted(text), FIELDS[field])}"')
 
     # Статус Klipper
 

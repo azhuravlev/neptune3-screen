@@ -46,7 +46,7 @@ class Dialog(Core):
 
     def show_dialog(self) -> None:
         self.send(f'dialog.ttitle.txt="{self.dialog_title.translate(ONE_LINE)}"')
-        self.send(f'dialog.ttext.txt="{self.dialog_text.translate(ONE_LINE)}"')
+        self.put("dialog.ttext", self.dialog_text)
         for i in range(BUTTONS):
             name = f"b{i + 1}"
             if i < len(self.dialog_buttons):

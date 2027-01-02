@@ -76,7 +76,7 @@ def test_error_at_night():
     assert f"main.tstatus.bco={RED}" in h.sent
     h.press((PAGE, 67))
     assert (
-        'journal.e1.txt="03:15 Move out of range: 300.000 0.000 0.000 [0.000]"'
+        'journal.e1.txt="03:15 Move out of range:\\r300.000 0.000 0.000 [0.000]"'
         in h.sent
     )
     h.sent.clear()
@@ -162,12 +162,21 @@ def test_endstop_not_triggered():
     h.finish("No trigger on x after full movement")
     assert h.sent == ["page autohome", "page error"]
     h.press((PAGE, 69))
-    assert 'error.tmsg.txt="No trigger on x after full movement"' in h.sent
+    assert 'error.tmsg.txt="No trigger on x after full\\rmovement"' in h.sent
     assert 'error.thint.txt="check X endstop"' in h.sent
     assert "vis b1,0" in h.sent
     assert "vis b4,1" in h.sent
     h.press((SHARED, 4))
     assert h.sent[-1] == "page main"
+
+
+def test_long_journal_entry():
+    h = booted()
+    h.screen.on_gcode_output("!! " + "Something went wrong again " * 8)
+    h.press((PAGE, 67))
+    entry = next(c for c in h.sent if c.startswith("journal.e1.txt="))
+    assert entry.count("\\r") == 2
+    assert entry.endswith('.."')
 
 
 def test_probe_error():

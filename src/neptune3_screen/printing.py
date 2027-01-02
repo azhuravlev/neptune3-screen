@@ -18,7 +18,6 @@ from .core import (
     Handler,
     clamp,
     display_name,
-    quoted,
 )
 from .dialog import Button, Dialog
 from .files import read_preview
@@ -208,7 +207,7 @@ class Printing(Dialog):
         """Текст и цвет строки состояния; M117 заменяет текст, цвет остаётся."""
         state = self.print_state()
         if self.alert:
-            return quoted(self.alert), RED
+            return self.alert, RED
         if self.get("webhooks", "state", "ready") != "ready":
             text, color = "Error", RED
         elif state == "printing":
@@ -221,7 +220,7 @@ class Printing(Dialog):
         else:
             text, color = "Ready", GREEN
         message = self.get("display_status", "message", "") or ""
-        return quoted(message or text), color
+        return message or text, color
 
     def on_print_state(self, old: str, new: str) -> None:
         if new not in ACTIVE_PRINT:
@@ -271,7 +270,7 @@ class Printing(Dialog):
         if self.print_state() not in ACTIVE_PRINT:
             return
         text, color = self.status_line()
-        self.send(f'printpause.tstatus.txt="{text}"')
+        self.put("printpause.tstatus", text)
         self.send(f"printpause.tstatus.bco={color}")
         name = display_name(self.get("print_stats", "filename", ""))
         self.send(f'printpause.t0.txt="{name}"')
@@ -383,9 +382,8 @@ class Printing(Dialog):
             return
         total = self.total_layers()
         now = f"now {self.layer or '-'} of {total}" if total else f"now {self.layer}"
-        # ttitle глобальная, как mode: page kbd_num её не сбрасывает; \r — перенос
-        # строки TJC, иначе экран рвёт фразу посреди «57 of 218»
-        self.send(f'kbd_num.ttitle.txt="Pause at layer\\r{now}"')
+        # ttitle глобальная, как mode: page kbd_num её не сбрасывает
+        self.put("kbd_num.ttitle", f"Pause at layer\\r{now}")
         self.send("kbd_num.mode.val=1")
         self.send("page kbd_num")
 

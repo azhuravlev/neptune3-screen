@@ -44,7 +44,7 @@ class Dashboard(Library):
 
     def show_main(self) -> None:
         text, color = self.status_line()
-        self.send(f'main.tstatus.txt="{text}"')
+        self.put("main.tstatus", text)
         self.send(f"main.tstatus.bco={color}")
         for heater, tile in ((NOZZLE, "noz"), (BED, "bed")):
             self.send(f'main.t{tile}.txt="{self.temperature(heater)}°"')

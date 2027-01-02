@@ -167,7 +167,7 @@ class Library(Printing):
         self.askprint_back = {FILES_PAGE: "files", HISTORY_PAGE: "history"}.get(
             self.page or 0, "main"
         )
-        self.send(f'askprint.t0.txt="{display_name(name)}"')
+        self.put("askprint.t0", display_name(name))
         self.send('askprint.tinfo.txt=""')
         self.send("page askprint")
         self.spawn(self.preview(self.gcodes_dir / name, "askprint.cp0"))

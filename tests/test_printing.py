@@ -87,7 +87,7 @@ def test_printing():
     assert 'printpause.bedt.txt="» 60"' in h.sent
     assert 'printpause.tspeed.txt="S 100% \\rF 95% "' in h.sent
     assert 'printpause.tfan.txt="100% "' in h.sent
-    assert 'printpause.tstatus.txt="Printing 42% · 0:12"' in h.sent
+    assert 'printpause.tstatus.txt="Printing 42%\\r· 0:12"' in h.sent
     assert f"printpause.tstatus.bco={BLUE}" in h.sent
 
 

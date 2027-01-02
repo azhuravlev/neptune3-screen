@@ -225,7 +225,10 @@ def test_no_screws_tilt_section():
     h.sent.clear()
     h.press((SHARED, 1))
     assert h.gcodes == []
-    assert any("include neptune3-screen.cfg" in c for c in h.sent)
+    assert h.sent == [
+        'screws.thint.txt="Add [include\\rneptune3-screen.cfg]'
+        '\\rto printer.cfg for Measure"'
+    ]
 
 
 BED_SCREWS = {
@@ -246,18 +249,19 @@ def test_paper_pass():
     h = on_page(63, settings={**SETTINGS, **BED_SCREWS})
     h.press((SHARED, 2))
     assert (
-        'screws.tstate.txt="Adjust far left: turn, then Adjusted or Accept"' in h.sent
+        'screws.tstate.txt="Adjust far left: turn, then\\rAdjusted or Accept"' in h.sent
     )
     h.press((SHARED, 4))
     assert (
-        'screws.tstate.txt="Adjust close left: turn, then Adjusted or Accept"' in h.sent
+        'screws.tstate.txt="Adjust close left: turn, then\\rAdjusted or Accept"'
+        in h.sent
     )
     h.press((SHARED, 4), (SHARED, 4), (SHARED, 4))
     assert h.gcodes == ["G28\nBED_SCREWS_ADJUST"] + ["ACCEPT"] * 4
     assert not h.screen.screws_manual
     assert h.sent[-3:-1] == [
         "vis babort,0",
-        'screws.tstate.txt="Wait 5 s after turning before Measure"',
+        'screws.tstate.txt="Wait 5 s after turning before\\rMeasure"',
     ]
 
 

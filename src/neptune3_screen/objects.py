@@ -5,7 +5,7 @@ from .dialog import Button, Dialog
 
 OBJECTS_PAGE = 68  # кнопки — общий адрес 0x5008
 ROWS = 6
-HINT = "No objects.\\r Enable Label objects in slicer"  # экран переносит по буквам
+HINT = "No objects.\\r Enable Label objects in slicer"
 
 
 class Objects(Dialog):
@@ -34,7 +34,7 @@ class Objects(Dialog):
         ] or [HINT]  # без объектов подсказка в первой строке, нажатие ничего не делает
         for i in range(ROWS):
             text = f" {rows[i]}" if i < len(rows) else ""  # отступ от края строки
-            self.send(f'objects.b{i + 1}.txt="{text}"')
+            self.put(f"objects.b{i + 1}", text)
         label = page_label(self.objects_top, len(names), ROWS)
         self.send(f'objects.tpage.txt="{label}"')
 

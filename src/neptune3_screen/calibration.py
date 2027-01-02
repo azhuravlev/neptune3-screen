@@ -407,7 +407,7 @@ class Calibration(Dialog):
                 text = f"{name}\\r{adjust}"
             cells[self.corner(name, index)] = (text, color)
         for i, (text, color) in enumerate(cells):
-            self.send(f'screws.ts{i + 1}.txt="{text}"')
+            self.put(f"screws.ts{i + 1}", text)
             self.send(f"screws.ts{i + 1}.bco={color}")
         manual = int(self.screws_manual)
         for name in ("badj", "bacc", "babort"):
@@ -417,9 +417,8 @@ class Calibration(Dialog):
             state = f"Adjust {screw}: turn, then Adjusted or Accept"
         else:
             state = "Wait 5 s after turning before Measure"
-        self.send(f'screws.tstate.txt="{state}"')
-        hint = "" if self.has_screws_tilt else INCLUDE_HINT
-        self.send(f'screws.thint.txt="{hint}"')
+        self.put("screws.tstate", state)
+        self.put("screws.thint", "" if self.has_screws_tilt else INCLUDE_HINT)
 
     def next_screw(self, adjusted: bool) -> None:
         self.screws_adjusted |= adjusted
@@ -440,7 +439,7 @@ class Calibration(Dialog):
             return True
         if value == 1:
             if not self.has_screws_tilt:
-                self.send(f'screws.thint.txt="{INCLUDE_HINT}"')
+                self.put("screws.thint", INCLUDE_HINT)
                 return True
             if not self.busy():
                 self.wait("Measuring screws...")
@@ -487,7 +486,7 @@ class Calibration(Dialog):
             hint = "Done. Save keeps new PID"
         else:
             hint = ""
-        self.send(f'pid.thint.txt="{hint}"')
+        self.put("pid.thint", hint)
         self.send(f"vis bsave,{int(self.pid_done and not self.pid_running)}")
 
     def on_gcode_error(self, error: str) -> None:
