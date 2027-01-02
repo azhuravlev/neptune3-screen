@@ -60,6 +60,7 @@ FIELDS = {
     "main.tstatus": Field(160, 3, 60),
     "printpause.tstatus": Field(104, 3, 60),
     "kbd_num.ttitle": Field(212, 3, 48),
+    "console.slt0": Field(252, 200, 1000),  # прокручивается: высота не предел
     **{f"screws.ts{i}": Field(112, 3, 40) for i in range(1, 5)},
     **{f"journal.e{i}": Field(248, 3, 160) for i in range(1, 7)},
     **{f"objects.b{i}": Field(264, 3, 80) for i in range(1, 7)},

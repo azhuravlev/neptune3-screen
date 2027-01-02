@@ -268,7 +268,7 @@ class Messages(Dialog):
         return True
 
     def on_console(self, event: Console) -> None:
-        """Текст с экрана: только номер слоя с kbd_num, ввода G-кода нет."""
+        """Текст с экрана: номер слоя с kbd_num; G-код принимает GcodeConsole."""
         if event.addr == KEY_NUMBER:
             self.on_number(event.text)
             return
@@ -276,10 +276,14 @@ class Messages(Dialog):
 
     # Вывод G-кода: RESPOND, ошибки и action:prompt
 
+    def console_add(self, response: str) -> None:
+        """Ответ Klipper в вывод консоли; делает GcodeConsole."""
+
     def on_gcode_output(self, response: str) -> None:
         """Ответ Klipper из gcode/subscribe_output, включая ошибки (`!! …`)."""
         if not self.booted or ("B:" in response and "T0:" in response):
             return
+        self.console_add(response)
         for line in response.splitlines():
             if line.startswith(PROMPT):
                 self.on_prompt(line[len(PROMPT) :])

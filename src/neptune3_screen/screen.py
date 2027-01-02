@@ -8,6 +8,7 @@ import asyncio
 import logging
 
 from .calibration import Calibration
+from .console import GcodeConsole
 from .core import (
     ACTIVE_PRINT,
     DEFAULT_PRESETS,
@@ -19,7 +20,6 @@ from .core import (
     service_version,
 )
 from .dashboard import Dashboard
-from .messages import Messages
 from .objects import Objects
 from .prepare import Prepare
 from .printing import Printing
@@ -35,7 +35,7 @@ FIRMWARE_REQUIRED = f"Screen firmware {FIRMWARE} required"
 
 
 class Screen(
-    Dashboard, Printing, Tune, Objects, Prepare, Calibration, Messages, Settings
+    Dashboard, Printing, Tune, Objects, Prepare, Calibration, GcodeConsole, Settings
 ):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

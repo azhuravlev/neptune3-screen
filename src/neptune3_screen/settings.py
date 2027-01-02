@@ -65,6 +65,8 @@ class Settings(Dialog):
                 "PLA, ABS, PETG, TPU and LEVEL return to their defaults.",
                 [Button("Reset", RED, self.reset_presets), Button("Cancel")],
             )
+        elif value == 5:
+            self.send("page console")
         elif value == 6:
             self.send("page about")
         else:

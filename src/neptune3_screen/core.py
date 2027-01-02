@@ -20,12 +20,13 @@ from .gcodemeta import read_metadata
 from .moonraker import Moonraker
 from .protocol import Touch
 from .thumbs import rgb565
-from .wrap import FIELDS, fit
+from .wrap import BREAK, FIELDS, fit
 
 log = logging.getLogger(__name__)
 
 ACTIVE_PRINT = ("printing", "paused")
 NAME_MAX = 39
+TEXT_CHUNK = 512  # байт длинной строки в одной команде, как у KlipperLCD
 # PLA, ABS, PETG, TPU и LEVEL (прогрев перед калибровкой): (сопло, стол)
 DEFAULT_PRESETS = ((200, 60), (240, 80), (220, 60), (200, 50), (140, 60))
 LEVEL_PRESET = 4  # до него — пресеты филамента
@@ -39,6 +40,7 @@ KEY_HARDWARE_TEST = 0x2202
 KEY_FIRMWARE = 0x4202  # своя прошивка n3s: страница boot шлёт версию интерфейса
 KEY_PAGE = 0x4203  # страница n3s-3 при показе шлёт свой номер
 KEY_NUMBER = 0x4204  # слой паузы с kbd_num: текстовый кадр 42
+KEY_CONSOLE = 0x4205  # G-код со страницы console: текстовый кадр 42
 # Нужная прошивка экрана и её рукопожатие 0x4202: n3s-4 шлёт 3, n3s-3 — 2,
 # n3s-1/2 — 1, сток — ничего. С меньшим интерфейсом сервис не работает.
 FIRMWARE, INTERFACE = "n3s-4", 3
@@ -217,6 +219,20 @@ class Core:
     def put(self, field: str, text: str) -> None:
         """Текст в поле с переносом строк (wrap.FIELDS): по словам и по размеру."""
         self.send(f'{field}.txt="{fit(quoted(text), FIELDS[field])}"')
+
+    async def send_text(self, var: str, text: str) -> None:
+        """Длинная строка кусками с паузой: буфер UART экрана маленький."""
+        self.send(f'{var}=""')
+        start = 0
+        while start < len(text):
+            # кириллица — два байта, разрезанный символ отбрасывается
+            data = text[start : start + TEXT_CHUNK].encode()[:TEXT_CHUNK]
+            end = start + len(data.decode(errors="ignore"))
+            if text[end - 1 : end + 1] == BREAK:  # перенос не разрывать
+                end -= 1
+            self.send(f'{var}+="{text[start:end]}"')
+            start = end
+            await asyncio.sleep(self.preview_delay)
 
     # Статус Klipper
 

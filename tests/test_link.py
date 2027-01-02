@@ -104,6 +104,22 @@ def test_klipper_restart_reboots_screen(tmp_path):
     run_service(tmp_path, scenario)
 
 
+def test_save_config_from_console_waits_and_reboots(tmp_path):
+    async def scenario(fake):
+        await fake.wait_for(lambda: "page main" in fake.commands)
+        fake.restarts.add("SAVE_CONFIG")
+        fake.touch(bytes.fromhex("5aa5068342030100 51"))  # console (81)
+        text = b"SAVE_CONFIG"
+        frame = b"\x42\x42\x05" + bytes([len(text)]) + text
+        fake.touch(b"\x5a\xa5" + bytes([len(frame)]) + frame)
+        await fake.wait_for(lambda: fake.commands.count("page main") == 2)
+        assert fake.gcodes == ["SAVE_CONFIG"]
+        assert fake.commands.index("page wait") > fake.commands.index("page main")
+        assert "page error" not in fake.commands
+
+    run_service(tmp_path, scenario)
+
+
 def test_shutdown_error_page_and_firmware_restart(tmp_path):
     async def scenario(fake):
         await fake.wait_for(lambda: "page main" in fake.commands)

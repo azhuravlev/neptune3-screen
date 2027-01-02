@@ -30,7 +30,6 @@ SAVER_INTERVAL = 10.0  # с между обновлениями заставки
 THUMB_BACKGROUND = (20, 23, 28)  # фон страниц n3s-3 под миниатюрой 160
 PREVIEW_SIZE, PREVIEW_COLORS = 160, 1024
 LIST_SIZE, LIST_COLORS = 52, 128
-TEXT_CHUNK = 512  # символов ColPic в одной команде, как у KlipperLCD
 LAYER_HOLD = 2.0  # с: больший слой по Z принимается, если держится столько
 PAUSE_ICON, RESUME_ICON = 209, 210
 
@@ -389,13 +388,6 @@ class Printing(Dialog):
         self.send("page kbd_num")
 
     # Миниатюра в глобальной printpause.va1
-
-    async def send_text(self, var: str, text: str) -> None:
-        """Длинная строка кусками с паузой: буфер UART экрана маленький."""
-        self.send(f'{var}=""')
-        for i in range(0, len(text), TEXT_CHUNK):
-            self.send(f'{var}+="{text[i : i + TEXT_CHUNK]}"')
-            await asyncio.sleep(self.preview_delay)
 
     def show_picture(self, cp: str, var: str, shown: bool) -> None:
         """Нарисовать ColPic из var в буфере cp или спрятать буфер.
