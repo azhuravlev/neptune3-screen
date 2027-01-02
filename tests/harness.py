@@ -52,7 +52,7 @@ class Harness:
         self.gcodes.append(script)
         self.dones.append(done)
 
-    def run_boot(self, interface: int | None = 3) -> None:
+    def run_boot(self, interface: int | None = 4) -> None:
         """Загрузка; экран отвечает на page boot рукопожатием interface.
 
         interface=None — экран молчит.

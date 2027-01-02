@@ -58,12 +58,12 @@ def test_hardware_test_offer_ignored_silently(caplog):
     assert "unsupported" not in caplog.text
 
 
-# Рукопожатие n3s-4
+# Рукопожатие n3s-5
 
 
 def test_own_firmware_answered():
     h = Harness()
-    h.run_boot(3)
+    h.run_boot(4)
     assert h.sent.count("page boot") == 1
     assert "page main" in h.sent
     assert h.screen.booted
@@ -71,13 +71,13 @@ def test_own_firmware_answered():
 
 def test_old_firmware_blocks(caplog):
     h = Harness()
-    h.run_boot(2)  # n3s-3: без новых страниц и полей сервис 0.4 не работает
-    assert "screen firmware n3s-4 required (interface 2)" in caplog.text
-    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-4 required"'
+    h.run_boot(3)  # n3s-4: без новых страниц и полей сервис 0.5 не работает
+    assert "screen firmware n3s-5 required (interface 3)" in caplog.text
+    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-5 required"'
     assert "page main" not in h.sent
     h.press((0x100A, 1))
     assert h.gcodes == []
-    h.press((0x4202, 3))  # экран перепрошили: загрузка доходит до главной
+    h.press((0x4202, 4))  # экран перепрошили: загрузка доходит до главной
     assert "page main" in h.sent
     assert h.screen.booted
 
@@ -86,8 +86,8 @@ def test_screen_did_not_answer_page_boot(caplog):
     h = Harness()
     h.run_boot(None)
     assert h.sent.index("page boot", 1) == h.sent.index("boot.j0.val=50") - 1
-    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-4 required"'
-    assert "screen firmware n3s-4 required (interface 0)" in caplog.text
+    assert h.sent[-1] == 'boot.t0.txt="Screen firmware n3s-5 required"'
+    assert "screen firmware n3s-5 required (interface 0)" in caplog.text
 
 
 def test_shown_page_reported_by_screen():

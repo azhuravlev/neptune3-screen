@@ -32,9 +32,9 @@ class FakeKlippy:
         self.unknown: list[str] = []  # вызванные методы, которых у Klipper нет
         self.objects: list[str] = ["webhooks", "gcode_macro PRINT_START"]
         self.restarts: set[str] = set()  # скрипты, на которых Klipper перезапускается
-        # как экран отвечает на page boot: 3 — n3s-4, 2 — n3s-3, 1 — n3s-1/2,
-        # None — сток молчит
-        self.interface: int | None = 3
+        # как экран отвечает на page boot: 4 — n3s-5, 3 — n3s-4, 2 — n3s-3,
+        # 1 — n3s-1/2, None — сток молчит
+        self.interface: int | None = 4
         self.subscribed: dict[str, list[str]] = {}
         self.connections = 0
         self.writers: list[asyncio.StreamWriter] = []
