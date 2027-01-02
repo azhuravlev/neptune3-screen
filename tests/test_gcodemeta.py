@@ -41,6 +41,8 @@ def write(tmp_path, head: str, body_size: int, tail: str):
 def test_orca(tmp_path):
     path = write(tmp_path, ORCA_HEAD, 3 * CHUNK, ORCA_TAIL)
     assert read_metadata(path) == {
+        "gcode_start": len(ORCA_HEAD),
+        "gcode_end": path.stat().st_size - len(ORCA_TAIL),
         "layer_count": 218,
         "filament_weight_total": 12.3,
         "estimated_time": 2548.0,
@@ -58,11 +60,13 @@ def test_prusa_prefers_total(tmp_path):
 
 def test_cura(tmp_path):
     meta = read_metadata(write(tmp_path, CURA_HEAD, 3 * CHUNK, ""))
+    del meta["gcode_start"], meta["gcode_end"]
     assert meta == {"estimated_time": 2548.0, "layer_height": 0.12, "layer_count": 90}
 
 
 def test_no_comments_and_missing_file(tmp_path):
-    assert read_metadata(write(tmp_path, "", 1000, "")) == {}
+    path = write(tmp_path, "", 1000, "")
+    assert read_metadata(path) == {"gcode_start": 0, "gcode_end": 994}
     assert read_metadata(tmp_path / "gone.gcode") == {}
 
 
@@ -70,3 +74,20 @@ def test_duration():
     assert parse_duration("42m 28s") == 2548
     assert parse_duration("2548") == 2548
     assert parse_duration("soon") is None
+
+
+def test_bounds_skip_huge_comment_blocks(tmp_path):
+    head = "; thumbnail " + "A" * 70 + "\n"
+    tail = "\n; config = " + "b" * 70 + "\n"
+    path = tmp_path / "part.gcode"
+    text = head * 2000 + "G28\n" + "G1 X1\n" * 10 + "M84\n" + tail * 3000
+    path.write_text(text)
+    meta = read_metadata(path)
+    assert meta["gcode_start"] == text.index("G28") > CHUNK
+    assert meta["gcode_end"] == text.index("M84") + 4 < len(text) - CHUNK
+
+
+def test_bounds_only_comments(tmp_path):
+    path = tmp_path / "part.gcode"
+    path.write_text("; nothing\n\n; here\n")
+    assert read_metadata(path) == {}

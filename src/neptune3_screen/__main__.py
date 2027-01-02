@@ -20,7 +20,7 @@ def subscribe_objects(screen: Screen) -> dict[str, list[str]]:
         "webhooks": ["state", "state_message"],
         # info: current_layer/total_layer, если слайсер шлёт SET_PRINT_STATS_INFO
         "print_stats": ["state", "filename", "print_duration", "info"],
-        "virtual_sdcard": ["progress"],
+        "virtual_sdcard": ["progress", "file_position"],
         "display_status": ["message"],  # M117
         "exclude_object": ["objects", "excluded_objects", "current_object"],
         "bed_mesh": [

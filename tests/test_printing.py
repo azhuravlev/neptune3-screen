@@ -91,6 +91,46 @@ def test_printing():
     assert f"printpause.tstatus.bco={BLUE}" in h.sent
 
 
+def percent_at(position: int, **bounds: int) -> str:
+    """Процент для файла в 1 000 000 байт; progress Klipper — по всему файлу."""
+    card = {"progress": position / 1_000_000, "file_position": position}
+    h = printing(meta={**META, **bounds}, virtual_sdcard=card)
+    h.screen.refresh()
+    field = "printpause.printvalue.txt="
+    return next(c for c in h.sent if c.startswith(field)).removeprefix(field)
+
+
+def test_percent_ignores_slicer_comments():
+    bounds = {"gcode_start": 50_000, "gcode_end": 950_000}
+    assert percent_at(941_000, **bounds) == '"99%"'  # конфиг в конце файла
+    assert percent_at(500_000, **bounds) == '"50%"'
+    assert percent_at(30_000, **bounds) == '"0%"'  # ещё миниатюры
+    assert percent_at(950_000, **bounds) == '"100%"'
+
+
+def test_percent_without_bounds():
+    assert percent_at(420_000) == '"42%"'
+    assert percent_at(290_000) == '"29%"'  # 0.29 * 100 = 28.999…
+
+
+def test_percent_is_100_when_complete():
+    h = printing(virtual_sdcard={"progress": 0.97})
+    h.screen.update_status({"print_stats": {"state": "complete"}})
+    assert h.screen.progress() == 100
+    h.run_spawned()
+
+
+def test_finish_page_keeps_result_after_reset():
+    h = printing()
+    h.screen.update_status({"print_stats": {"state": "complete"}})
+    h.press((0x4203, 24))
+    h.sent.clear()
+    h.screen.update_status({"print_stats": {"state": "standby", "print_duration": 0.0}})
+    h.screen.refresh()
+    assert not any(c.startswith("printfinish.") for c in h.sent)
+    h.run_spawned()
+
+
 def test_slicer_did_not_set_layer():
     h = printing(gcode_move={"gcode_position": [0.0, 0.0, 2.0, 0.0]})
     h.screen.refresh()
@@ -208,7 +248,7 @@ def test_print_complete():
     )
     assert h.sent == [
         'printfinish.t0.txt="cube"',
-        'printfinish.t4.txt="42m"',
+        'printfinish.t4.txt="100% · 42m"',
         "page printfinish",
     ]
     h.run_spawned()  # история для Print again

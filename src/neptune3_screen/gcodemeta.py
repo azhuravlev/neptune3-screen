@@ -7,6 +7,7 @@ PrusaSlicer и Orca пишут параметры в конец файла, Cura
 
 import re
 from pathlib import Path
+from typing import BinaryIO
 
 CHUNK = 64 * 1024  # байт с начала и с конца файла
 
@@ -53,6 +54,42 @@ def parse_value(field: str, text: str) -> float | None:
     return int(value) if field == "layer_count" else value
 
 
+def is_command(line: bytes) -> bool:
+    line = line.strip()
+    return bool(line) and not line.startswith(b";")
+
+
+def command_bounds(f: BinaryIO) -> dict[str, int]:
+    """Начало первой и конец последней команды; нет команд — пусто.
+
+    Не ограничено CHUNK: миниатюры и блок настроек слайсера бывают больше.
+    """
+    f.seek(0)
+    start = 0
+    for line in f:
+        if is_command(line):
+            break
+        start += len(line)
+    else:
+        return {}
+    size = f.seek(0, 2)
+    window = CHUNK
+    while True:
+        begin = max(size - window, start)
+        f.seek(begin)
+        lines = f.read().splitlines(keepends=True)
+        if begin > start:
+            begin += len(lines.pop(0))  # строка прочитана с середины
+        end = position = begin
+        for line in lines:
+            position += len(line)
+            if is_command(line):
+                end = position
+        if end > begin:
+            return {"gcode_start": start, "gcode_end": end}
+        window *= 2
+
+
 def read_metadata(path: Path) -> dict:
     """Поля из начала и конца файла; чего нет или не читается — отсутствует."""
     try:
@@ -62,13 +99,14 @@ def read_metadata(path: Path) -> dict:
             size = f.tell()
             f.seek(max(size - CHUNK, len(head)))
             tail = f.read()
+            bounds = command_bounds(f)
     except OSError:
         return {}
     found: dict[str, str] = {}  # первое вхождение каждого ключа
     for raw in (head + b"\n" + tail).decode("utf-8", "replace").splitlines():
         if match := LINE.match(raw):
             found.setdefault(match.group(1).lower(), match.group(2))
-    meta: dict = {}
+    meta: dict = {**bounds}
     for key, field in FIELDS.items():  # порядок FIELDS — приоритет ключей поля
         if field not in meta and key in found:
             value = parse_value(field, found[key])

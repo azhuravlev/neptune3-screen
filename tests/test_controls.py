@@ -136,6 +136,7 @@ def test_print_selected_file(tmp_path):
     h.press((0x2198, 1))
     assert h.gcodes == ["M220 S100", 'SDCARD_PRINT_FILE FILENAME="cube.gcode"']
     assert "page printpause" in h.sent
+    assert 'printpause.printvalue.txt="0%"' in h.sent
     assert h.sent[-1] == "restFlag2=0"
     h.run_spawned()
 

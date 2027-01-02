@@ -69,6 +69,7 @@ def test_subscriptions(tmp_path):
         await fake.wait_for(lambda: "page main" in fake.commands)
         subscribed = fake.subscribed
         assert "info" in subscribed["print_stats"]
+        assert "file_position" in subscribed["virtual_sdcard"]
         assert subscribed["display_status"] == ["message"]
         assert "excluded_objects" in subscribed["exclude_object"]
         assert {"profile_name", "profiles", "probed_matrix", "mesh_min"} <= set(

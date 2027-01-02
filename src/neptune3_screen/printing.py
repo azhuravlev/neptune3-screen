@@ -16,6 +16,7 @@ from .core import (
     RED,
     TILE_RGB,
     Handler,
+    clamp,
     display_name,
     quoted,
 )
@@ -97,12 +98,28 @@ class Printing(Dialog):
             FINISH_PAGE: self.show_finish_fields,
         }
 
+    def done_part(self) -> float:
+        """Пройденная доля команд G-кода, 0–1.
+
+        progress Klipper считает и комментарии слайсера: блок настроек в конце файла
+        не дал бы дойти до 100 %. Без границ команд остаётся он.
+        """
+        if self.print_state() == "complete":
+            return 1.0
+        start = self.print_meta.get("gcode_start", 0)
+        end = self.print_meta.get("gcode_end", 0)
+        if end <= start:
+            return clamp(self.get("virtual_sdcard", "progress"), 0.0, 1.0)
+        position = self.get("virtual_sdcard", "file_position", 0)
+        return clamp((position - start) / (end - start), 0.0, 1.0)
+
     def progress(self) -> int:
-        return int(self.get("virtual_sdcard", "progress") * 100)
+        # поправка на двоичные дроби: 0.29 * 100 = 28.999…
+        return int(self.done_part() * 100 + 1e-6)
 
     def remaining(self) -> float:
         """Остаток в секундах: по оценке слайсера, а без неё — по прогрессу."""
-        progress = self.get("virtual_sdcard", "progress")
+        progress = self.done_part()
         duration = self.get("print_stats", "print_duration")
         estimated = self.print_meta.get("estimated_time") or 0
         if estimated:
@@ -281,10 +298,12 @@ class Printing(Dialog):
         self.send(f'printpause.tpal.txt="{mark}"')
 
     def show_finish_fields(self) -> None:
+        if self.print_state() != "complete":
+            return  # файл сброшен, страница ещё открыта: итог печати остаётся
         name = display_name(self.get("print_stats", "filename", ""))
         duration = duration_text(self.get("print_stats", "print_duration"))
         self.send(f'printfinish.t0.txt="{name}"')
-        self.send(f'printfinish.t4.txt="{duration}"')
+        self.send(f'printfinish.t4.txt="100% · {duration}"')
 
     def show_print_finish(self) -> None:
         self.show_finish_fields()
@@ -414,7 +433,7 @@ class Printing(Dialog):
             return
         name = display_name(filename)
         self.send(f'printpause.t0.txt="{name}"')
-        self.send('printpause.printvalue.txt="0"')
+        self.send('printpause.printvalue.txt="0%"')
         self.send("printpause.printprocess.val=0")
         self.send("page printpause")
         self.send("restFlag2=0")
