@@ -1,6 +1,6 @@
 from harness import Harness
 from neptune3_screen.config import MACRO_ICONS, Config
-from neptune3_screen.core import AMBER, BLUE, GREEN, TEXT, TILE
+from neptune3_screen.core import AMBER, BLUE, GREEN, TILE
 
 MACROS = [
     "gcode_macro PRINT_START",
@@ -81,10 +81,10 @@ def test_light():
     h = main_shown(
         Harness().boot(**{"led LED_Light": {"color_data": [[0.0, 0.0, 0.0, 0.0]]}})
     )
-    assert f"main.tlight.pco={TEXT}" in h.sent
+    assert "main.plight.pic=287" in h.sent  # серая
     h.press((0x5001, 11))
     assert h.gcodes == ["SET_LED LED=LED_Light RED=1 GREEN=1 BLUE=1 WHITE=1 SYNC=0"]
-    assert h.sent[-1] == f"main.tlight.pco={AMBER}"
+    assert h.sent[-1] == "main.plight.pic=286"  # жёлтая
 
 
 def test_light_changed_outside_screen():
@@ -94,7 +94,7 @@ def test_light_changed_outside_screen():
     h.screen.update_status({"led LED_Light": {"color_data": [[0.0, 0.0, 0.0, 1.0]]}})
     h.sent.clear()
     h.screen.refresh()
-    assert f"main.tlight.pco={AMBER}" in h.sent
+    assert "main.plight.pic=286" in h.sent
 
 
 def test_motors_off():

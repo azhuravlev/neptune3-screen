@@ -7,7 +7,6 @@ from .core import (
     AMBER,
     BED,
     NOZZLE,
-    TEXT,
     TILE,
     Handler,
     display_name,
@@ -51,7 +50,7 @@ class Dashboard(Library):
             self.send(f'main.t{tile}t.txt="» {self.target(heater)}"')
             border = AMBER if self.heating(heater) else TILE
             self.send(f"main.b{tile}.borderc={border}")
-        self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
+        self.show_light()
         self.send(f"main.pjrnl.pic={self.journal_icon()}")
         if self.page_fresh:  # макросы и последний файл за время показа не меняются
             self.show_favorites()
@@ -108,7 +107,6 @@ class Dashboard(Library):
                 self.gcode("M84")
         elif value == 11:
             self.toggle_light()
-            self.send(f"main.tlight.pco={AMBER if self.light_on() else TEXT}")
         elif value == 12:
             self.emergency_stop()
         elif value == 13:

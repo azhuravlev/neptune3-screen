@@ -295,6 +295,7 @@ class Printing(Dialog):
         self.send(f'printpause.tpause.txt="{"Resume" if paused else "Pause"}"')
         mark = f"L{self.pause_layer}" if self.pause_layer else ""
         self.send(f'printpause.tpal.txt="{mark}"')
+        self.show_light()
 
     def show_finish_fields(self) -> None:
         if self.print_state() != "complete":

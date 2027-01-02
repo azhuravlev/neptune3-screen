@@ -30,6 +30,8 @@ NAME_MAX = 39
 DEFAULT_PRESETS = ((200, 60), (240, 80), (220, 60), (200, 50), (140, 60))
 LEVEL_PRESET = 4  # до него — пресеты филамента
 ICON_JOURNAL, ICON_WARNING = 267, 249  # значки строки состояния главной
+# страница -> значок света, картинки «включено» и «выключено» (фон у страниц разный)
+LIGHT_ICONS = {1: ("main.plight", 286, 287), 19: ("printpause.led2", 288, 289)}
 DEFAULT_GCODES = Path("~/printer_data/gcodes").expanduser()
 NOZZLE, BED = "extruder", "heater_bed"
 
@@ -406,6 +408,12 @@ class Core:
         data = self.get(self.light, "color_data", [])
         return any(v > 0 for color in data for v in color)
 
+    def show_light(self) -> None:
+        """Лампочка показанной страницы: жёлтая — включено, серая — выключено."""
+        if icon := LIGHT_ICONS.get(self.page or 0):
+            field, on, off = icon
+            self.send(f"{field}.pic={on if self.light_on() else off}")
+
     def toggle_light(self) -> None:
         level = int(not self.light_on())
         self.gcode(
@@ -414,3 +422,4 @@ class Core:
             f"BLUE={level} WHITE={level} SYNC=0"
         )
         self.status.setdefault(self.light, {})["color_data"] = [[level] * 4]
+        self.show_light()

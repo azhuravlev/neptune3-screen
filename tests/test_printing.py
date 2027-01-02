@@ -131,6 +131,19 @@ def test_finish_page_keeps_result_after_reset():
     h.run_spawned()
 
 
+def test_light_on_print_page():
+    light = "led LED_Light"
+    h = printing(**{light: {"color_data": [[1.0, 1.0, 1.0, 1.0]]}})
+    h.press((0x4203, 19))
+    assert "printpause.led2.pic=288" in h.sent
+    h.press((0x5002, 7))
+    assert h.sent[-1] == "printpause.led2.pic=289"
+    h.screen.update_status({light: {"color_data": [[1.0, 1.0, 1.0, 1.0]]}})
+    h.sent.clear()
+    h.screen.refresh()
+    assert "printpause.led2.pic=288" in h.sent
+
+
 def test_slicer_did_not_set_layer():
     h = printing(gcode_move={"gcode_position": [0.0, 0.0, 2.0, 0.0]})
     h.screen.refresh()
