@@ -27,7 +27,8 @@ MESH_PAGE, ZPROBE_PAGE, SCREWS_PAGE, PID_PAGE, CALIB_PAGE = 61, 62, 63, 64, 65
 WAIT_PAGE = 27
 CALIB_PAGES = {1: "mesh", 2: "zprobe", 3: "screws", 4: "pid"}
 GRID_X, GRID_Y, GRID_SIZE = 16, 60, 240  # пустой квадрат на странице mesh
-ZPROBE_STEPS = (0.01, 0.1, 1.0)
+# кнопка -> (компонент, шаг, мм)
+ZPROBE_STEPS = {14: ("bs0", 0.001), 7: ("bs1", 0.01), 8: ("bs2", 0.1), 9: ("bs3", 1.0)}
 PID_STEP = 5
 PID_DEFAULTS = {NOZZLE: 210, BED: 60}
 HEAT_TOLERANCE = 2  # °C: прогрев перед картой считается законченным
@@ -70,7 +71,7 @@ class Calibration(Dialog):
     mesh_drawn: list | None = None  # нарисованная карта: перерисовка при изменении
     mesh_loaded = ""  # профиль, загруженный с экрана, пока открыта mesh
     mesh_heating = False  # прогрев перед картой: сервис ждёт температур сам
-    zprobe_step = 1
+    zprobe_step = 0.1
     screws_manual = False
     screw_index = 0
     screws_adjusted = False  # в этом проходе был ADJUSTED: Klipper начнёт проход заново
@@ -349,8 +350,9 @@ class Calibration(Dialog):
         )
         hint = "Lower until paper drags" if active else "Start homes and probes"
         self.send(f'zprobe.thint.txt="{hint}"')
-        for i in range(len(ZPROBE_STEPS)):
-            self.send(f"zprobe.bs{i + 1}.bco={BLUE if i == self.zprobe_step else TILE}")
+        for name, step in ZPROBE_STEPS.values():
+            chosen = step == self.zprobe_step
+            self.send(f"zprobe.{name}.bco={BLUE if chosen else TILE}")
 
     def on_zprobe(self, value: int) -> bool:
         if value == 0:
@@ -361,11 +363,11 @@ class Calibration(Dialog):
         if value == 1:
             if not self.busy():
                 self.gcode(homed_script("PROBE_CALIBRATE"))
-        elif 7 <= value <= 9:
-            self.zprobe_step = value - 7
+        elif value in ZPROBE_STEPS:
+            self.zprobe_step = ZPROBE_STEPS[value][1]
         elif value in (10, 11):
             if self.probing():
-                step = ZPROBE_STEPS[self.zprobe_step]
+                step = self.zprobe_step
                 self.gcode(f"TESTZ Z={step if value == 10 else -step:+g}")
         elif value == 12:
             if self.probing():

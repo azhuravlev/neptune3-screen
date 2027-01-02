@@ -1,7 +1,7 @@
 """Калибровка: карта, Z-offset, винты, PID (сценарии screen-calibration, группа 7)."""
 
 from harness import SETTINGS, Harness
-from neptune3_screen.core import AMBER, GREEN, RED
+from neptune3_screen.core import AMBER, BLUE, GREEN, RED
 
 SHARED = 0x5006
 PAGE = 0x4203
@@ -149,6 +149,14 @@ def test_zprobe_and_save():
         "ACCEPT",
         "SAVE_CONFIG",
     ]
+
+
+def test_zprobe_smallest_step():
+    h = on_page(62, manual_probe={"is_active": True, "z_position": 1.0})
+    assert f"zprobe.bs2.bco={BLUE}" in h.sent  # по умолчанию 0.1
+    h.press((SHARED, 14), (SHARED, 10))
+    assert h.gcodes == ["TESTZ Z=+0.001"]
+    assert f"zprobe.bs0.bco={BLUE}" in h.sent
 
 
 def test_zprobe_left_page():
