@@ -441,8 +441,8 @@ class Printing(Dialog):
         self.spawn(self.preview(self.gcodes_dir / filename))
 
     def cancel(self) -> None:
-        self.send("page wait")
-        self.gcode("CANCEL_PRINT")
+        self.wait()
+        self.gcode("CANCEL_PRINT", waited=True)
 
     def on_stop(self, value: int) -> bool:
         if value in (1, 0xF1):
@@ -458,8 +458,8 @@ class Printing(Dialog):
             if self.print_state() == "printing":
                 self.send("page pauseconfirm")
         elif value == 0xF1:
-            self.send("page wait")
-            self.gcode("PAUSE")
+            self.wait()
+            self.gcode("PAUSE", waited=True)
         else:
             return False
         return True
@@ -470,7 +470,7 @@ class Printing(Dialog):
         if value == 2 and not self.filament_present():
             return True
         if self.print_state() == "paused":
-            self.send("page wait")
+            self.wait()
             self.gcode("RESUME")
             self.send("page printpause")
         return True

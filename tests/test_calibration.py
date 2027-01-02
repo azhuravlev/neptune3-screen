@@ -104,8 +104,9 @@ def test_calibrate_and_save():
     assert h.gcodes[-1] == "G28\nBED_MESH_CALIBRATE"  # G28, хотя оси в home
     h.sent.clear()
     h.press((PAGE, 27))
-    assert 'wait.t1.txt="Probing mesh...\\rOnly E-stop can stop it"' in h.sent
+    assert 'wait.t1.txt="Probing mesh..."' in h.sent
     assert "vis bcancel,0" in h.sent
+    assert "vis bestop,1" in h.sent
     h.finish()
     assert h.sent[-1] == "page mesh"
     h.press((PAGE, 61), (SHARED, 4))
@@ -113,6 +114,60 @@ def test_calibrate_and_save():
     assert h.gcodes[-1] == "BED_MESH_PROFILE SAVE=default"
     h.finish()
     assert h.gcodes[-1] == "SAVE_CONFIG"
+
+
+def probing_mesh() -> Harness:
+    """Снятие карты без прогрева, экран показал wait."""
+    h = on_page(61)
+    h.press((SHARED, 2))
+    confirm(h, 2)  # No heat
+    h.press((PAGE, 27))
+    return h
+
+
+def test_stop_probing():
+    h = probing_mesh()
+    stopped: list[str] = []
+    h.screen.webhook = stopped.append
+    h.press((SHARED, 2))
+    assert stopped == []  # сначала подтверждение
+    confirm(h, 1)
+    assert stopped == ["emergency_stop"]
+    h.screen.update_status({"webhooks": {"state": "shutdown"}})
+    h.screen.show_shutdown("Shutdown due to webhooks request")
+    h.finish("Shutdown due to webhooks request", index=0)
+    assert h.screen.error_restart  # ошибка скрипта не прячет кнопки перезапуска
+
+
+def test_stop_declined():
+    h = probing_mesh()
+    h.press((SHARED, 2))
+    confirm(h, 2)
+    assert h.sent[-1] == "page 27"
+    h.sent.clear()
+    h.press((PAGE, 27))
+    assert 'wait.t1.txt="Probing mesh..."' in h.sent
+    assert "vis bestop,1" in h.sent
+
+
+def test_heated_while_confirming_stop():
+    h = heat_for_mesh()
+    h.press((SHARED, 2), (PAGE, 12))  # открыт вопрос E-stop
+    h.sent.clear()
+    h.screen.update_status(
+        {"extruder": {"temperature": 140.0}, "heater_bed": {"temperature": 60.0}}
+    )
+    assert h.gcodes[-1] == "G28\nBED_MESH_CALIBRATE"
+    assert "page wait" not in h.sent  # вопрос не закрывается под пальцем
+
+
+def test_probe_out_of_bed():
+    h = probing_mesh()
+    h.finish("Move out of range: 300.000 0.000 5.000")
+    assert h.sent[-1] == "page error"
+    h.press((PAGE, 69))
+    assert "vis b1,0" in h.sent
+    assert "vis b4,1" in h.sent
 
 
 def test_cancel_while_heating():
@@ -226,6 +281,10 @@ def test_measure_homes_even_if_homed():
     h = on_page(63, settings={**SETTINGS, **TILT})  # HOMED: homed_axes = xyz
     h.press((SHARED, 1))
     assert h.gcodes == ["G28\nSCREWS_TILT_CALCULATE"]
+    h.press((PAGE, 27))
+    assert "vis bestop,1" in h.sent
+    h.finish()
+    assert h.sent[-1] == "page screws"
 
 
 def test_no_screws_tilt_section():

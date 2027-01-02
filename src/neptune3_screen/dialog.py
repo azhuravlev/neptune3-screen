@@ -29,6 +29,8 @@ class Dialog(Core):
     dialog_text = ""
     dialog_buttons: list[Button] = []  # noqa: RUF012 — заменяется целиком в ask()
     dialog_back: int | str | None = None  # страница (номер или имя), откуда открыли
+    wait_text = ""
+    wait_estop = False  # на wait видна E-stop: принтер движется
 
     def register(self) -> dict[int, Handler]:
         return {KEY_DIALOG: self.on_dialog}
@@ -37,7 +39,7 @@ class Dialog(Core):
         return {AUTOHOME_PAGE: self.on_estop_key}  # кнопки wait — Calibration
 
     def pages(self) -> dict:
-        return {DIALOG_PAGE: self.show_dialog}
+        return {DIALOG_PAGE: self.show_dialog, WAIT_PAGE: self.show_wait}
 
     def ask(self, title: str, text: str, buttons: list[Button]) -> None:
         self.dialog_title, self.dialog_text = title, text
@@ -112,3 +114,16 @@ class Dialog(Core):
         ведёт на page, а не обратно на ожидание, которое уже некому закрыть."""
         self.dialog_back = page
         self.send(f"page {page}")
+
+    def wait(self, text: str = "Please wait", *, estop: bool = False) -> None:
+        """Страница ожидания; поля уходят, когда она сообщит о показе."""
+        self.wait_text, self.wait_estop = text, estop
+        if self.page == DIALOG_PAGE and self.dialog_back == WAIT_PAGE:
+            return  # открыто подтверждение E-stop: не закрывать, оно вернёт на wait
+        self.send("page wait")
+
+    def show_wait(self) -> None:
+        if not self.page_fresh:
+            return
+        self.put("wait.t1", self.wait_text)
+        self.send(f"vis bestop,{int(self.wait_estop)}")

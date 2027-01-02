@@ -31,7 +31,6 @@ ZPROBE_STEPS = {14: ("bs0", 0.001), 7: ("bs1", 0.01), 8: ("bs2", 0.1), 9: ("bs3"
 PID_STEP = 5
 PID_DEFAULTS = {NOZZLE: 210, BED: 60}
 HEAT_TOLERANCE = 2  # °C: прогрев перед картой считается законченным
-PROBING_TEXT = "Probing mesh...\\rOnly E-stop can stop it"
 SAVE_CONFIG_NOTE = "SAVE_CONFIG restarts Klipper."
 INCLUDE_HINT = "Add [include neptune3-screen.cfg]\\rto printer.cfg for Measure"
 # угол схемы стола: ts1 far left, ts2 far right, ts3 close left, ts4 close right
@@ -65,7 +64,6 @@ def turn_minutes(adjust: str) -> int:
 
 
 class Calibration(Dialog):
-    wait_text = "Please wait"
     mesh_drawn: list | None = None  # нарисованная карта: перерисовка при изменении
     mesh_loaded = ""  # профиль, загруженный с экрана, пока открыта mesh
     mesh_heating = False  # прогрев перед картой: сервис ждёт температур сам
@@ -89,17 +87,11 @@ class Calibration(Dialog):
 
     def pages(self) -> dict:
         return {
-            WAIT_PAGE: self.show_wait,
             MESH_PAGE: self.show_mesh,
             ZPROBE_PAGE: self.show_zprobe,
             SCREWS_PAGE: self.show_screws,
             PID_PAGE: self.show_pid,
         }
-
-    def wait(self, text: str) -> None:
-        """Страница ожидания; текст уходит, когда она сообщит о показе."""
-        self.wait_text = text
-        self.send("page wait")
 
     def on_status(self, changed: dict[str, dict]) -> None:
         """Прогрев перед картой идёт по статусу Klipper, какая бы страница ни была."""
@@ -116,8 +108,7 @@ class Calibration(Dialog):
 
     def show_wait(self) -> None:
         """Текст ожидания; при прогреве перед картой — ещё температуры и Cancel."""
-        if self.page_fresh:
-            self.send(f'wait.t1.txt="{self.wait_text}"')
+        super().show_wait()
         if self.page_fresh or self.mesh_heating:
             temps = (
                 " · ".join(
@@ -131,7 +122,7 @@ class Calibration(Dialog):
 
     def on_wait(self, value: int) -> bool:
         if value != 1:
-            return False
+            return self.on_estop_key(value)
         if self.mesh_heating:
             self.cancel_mesh_heat()
         return True
@@ -268,7 +259,7 @@ class Calibration(Dialog):
         self.set_target(NOZZLE, nozzle)
         self.set_target(BED, bed)
         self.mesh_heating = True
-        self.wait("Heating for mesh...")
+        self.wait("Heating for mesh...", estop=True)
 
     def heated(self) -> bool:
         return all(
@@ -283,10 +274,8 @@ class Calibration(Dialog):
 
     def probe_mesh(self) -> None:
         self.mesh_heating = False
-        self.wait(PROBING_TEXT)
-        self.gcode(
-            homed_script("BED_MESH_CALIBRATE"), then=lambda: self.send("page mesh")
-        )
+        self.wait("Probing mesh...", estop=True)
+        self.waited_gcode(homed_script("BED_MESH_CALIBRATE"), "mesh")
 
     def mesh_save(self) -> None:
         if self.busy() or not self.mesh_matrix():
@@ -433,11 +422,8 @@ class Calibration(Dialog):
                 self.put("screws.thint", INCLUDE_HINT)
                 return True
             if not self.busy():
-                self.wait("Measuring screws...")
-                self.gcode(
-                    homed_script("SCREWS_TILT_CALCULATE"),
-                    then=lambda: self.send("page screws"),
-                )
+                self.wait("Measuring screws...", estop=True)
+                self.waited_gcode(homed_script("SCREWS_TILT_CALCULATE"), "screws")
             return True
         if value == 2:
             if self.busy() or not self.bed_screws:
