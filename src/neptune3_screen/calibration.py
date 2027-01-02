@@ -21,7 +21,7 @@ from .core import (
     clamp,
     rgb565,
 )
-from .dialog import WAIT_PAGE, Button, Dialog
+from .dialog import SAVING_TEXT, WAIT_PAGE, Button, Dialog
 
 MESH_PAGE, ZPROBE_PAGE, SCREWS_PAGE, PID_PAGE, CALIB_PAGE = 61, 62, 63, 64, 65
 CALIB_PAGES = {1: "mesh", 2: "zprobe", 3: "screws", 4: "pid"}
@@ -131,7 +131,14 @@ class Calibration(Dialog):
         self.ask(
             title,
             SAVE_CONFIG_NOTE,
-            [Button("Save", GREEN, lambda: self.gcode("SAVE_CONFIG")), Button("Later")],
+            [
+                Button(
+                    "Save",
+                    GREEN,
+                    lambda: self.restart_wait("SAVE_CONFIG", SAVING_TEXT),
+                ),
+                Button("Later"),
+            ],
         )
 
     def on_calib(self, value: int) -> bool:
@@ -293,9 +300,7 @@ class Calibration(Dialog):
         )
 
     def save_mesh(self, name: str) -> None:
-        self.gcode(
-            f"BED_MESH_PROFILE SAVE={name}", then=lambda: self.gcode("SAVE_CONFIG")
-        )
+        self.restart_wait(f"BED_MESH_PROFILE SAVE={name}\nSAVE_CONFIG", SAVING_TEXT)
 
     def on_mesh(self, value: int) -> bool:
         if value == 0:

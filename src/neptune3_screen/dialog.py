@@ -5,6 +5,7 @@
 диалог открыли.
 """
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -15,6 +16,8 @@ KEY_DIALOG = 0x5004
 BUTTONS = 3
 ONE_LINE = str.maketrans({'"': "'", "\n": " "})  # текст поля без переносов
 NOT_WHILE_PRINTING = "Not available while printing"
+RESTART_TEXT = "Klipper restarts..."
+SAVING_TEXT = f"Saving.\\r{RESTART_TEXT}"
 
 
 @dataclass
@@ -31,6 +34,8 @@ class Dialog(Core):
     dialog_back: int | str | None = None  # страница (номер или имя), откуда открыли
     wait_text = ""
     wait_estop = False  # на wait видна E-stop: принтер движется
+    restart_delay = 10.0  # с: за это время Klipper при перезапуске закроет сокет
+    wait_restart = False  # wait до перезапуска Klipper: экран сам следит за временем
 
     def register(self) -> dict[int, Handler]:
         return {KEY_DIALOG: self.on_dialog}
@@ -115,9 +120,11 @@ class Dialog(Core):
         self.dialog_back = page
         self.send(f"page {page}")
 
-    def wait(self, text: str = "Please wait", *, estop: bool = False) -> None:
+    def wait(
+        self, text: str = "Please wait", *, estop: bool = False, restart: bool = False
+    ) -> None:
         """Страница ожидания; поля уходят, когда она сообщит о показе."""
-        self.wait_text, self.wait_estop = text, estop
+        self.wait_text, self.wait_estop, self.wait_restart = text, estop, restart
         if self.page == DIALOG_PAGE and self.dialog_back == WAIT_PAGE:
             return  # открыто подтверждение E-stop: не закрывать, оно вернёт на wait
         self.send("page wait")
@@ -127,3 +134,20 @@ class Dialog(Core):
             return
         self.put("wait.t1", self.wait_text)
         self.send(f"vis bestop,{int(self.wait_estop)}")
+        if self.wait_restart:
+            # хост пропадёт вместе с Klipper: через минуту экран сам скажет об этом
+            self.send("tsave.en=1")
+
+    def restart_wait(self, script: str, text: str) -> None:
+        """Скрипт, который кончится перезапуском Klipper, под страницей wait."""
+        self.wait(text, restart=True)
+        self.gcode(script, lambda: self.spawn(self.no_restart()), waited=True)
+
+    async def no_restart(self) -> None:
+        """SAVE_CONFIG без изменений не перезапускает Klipper: уйти с wait.
+
+        При перезапуске сеанс рвётся, и эта задача отменяется вместе с ним.
+        """
+        await asyncio.sleep(self.restart_delay)
+        if self.page == WAIT_PAGE and self.wait_restart:
+            self.send("page main")

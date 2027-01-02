@@ -107,13 +107,20 @@ def test_calibrate_and_save():
     assert 'wait.t1.txt="Probing mesh..."' in h.sent
     assert "vis bcancel,0" in h.sent
     assert "vis bestop,1" in h.sent
+    assert "tsave.en=1" not in h.sent
     h.finish()
     assert h.sent[-1] == "page mesh"
     h.press((PAGE, 61), (SHARED, 4))
     confirm(h, 1)  # Save as default
-    assert h.gcodes[-1] == "BED_MESH_PROFILE SAVE=default"
-    h.finish()
-    assert h.gcodes[-1] == "SAVE_CONFIG"
+    assert h.sent[-1] == "page wait"
+    assert h.gcodes[-1] == "BED_MESH_PROFILE SAVE=default\nSAVE_CONFIG"
+    h.sent.clear()
+    h.press((PAGE, 27))
+    assert 'wait.t1.txt="Saving.\\rKlipper restarts..."' in h.sent
+    assert "vis bestop,0" in h.sent
+    assert h.sent.count("tsave.en=1") == 1
+    h.screen.refresh()
+    assert h.sent.count("tsave.en=1") == 1  # таймер не перезапускается
 
 
 def probing_mesh() -> Harness:
@@ -168,6 +175,16 @@ def test_probe_out_of_bed():
     h.press((PAGE, 69))
     assert "vis b1,0" in h.sent
     assert "vis b4,1" in h.sent
+
+
+def test_save_config_rejected():
+    h = on_page(64)
+    h.screen.save_config("Save PID?")
+    confirm(h, 1)
+    assert h.sent[-1] == "page wait"
+    h.finish("SAVE_CONFIG section 'extruder' conflicts with included value")
+    assert h.sent[-1] == "page error"
+    assert not h.screen.error_restart
 
 
 def test_cancel_while_heating():
